@@ -1,187 +1,202 @@
 # HarnessBench
 
-A black-box benchmark for **memory, learning, continuity, and efficiency** in
-coding-agent harnesses.
+**A black-box benchmark for memory, scoping, learning, continuity, efficiency, and robustness in coding-agent harnesses.**
 
-HarnessBench does not know how your agent stores state. It gives the whole
-configured harness — model, tools, plugins, skills, MCP servers, or nothing at
-all — a series of multi-session tasks with unguessable facts and grades what
-comes out. Install a memory backend and run again: the delta is its
+[![npm](https://img.shields.io/npm/v/@cairn-dev/harnessbench?label=npm)](https://www.npmjs.com/package/@cairn-dev/harnessbench)
+[![downloads](https://img.shields.io/npm/dm/@cairn-dev/harnessbench)](https://www.npmjs.com/package/@cairn-dev/harnessbench)
+[![CI](https://github.com/suryamanoj4/harnessbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/suryamanoj4/harnessbench/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/suryamanoj4/harnessbench?label=release)](https://github.com/suryamanoj4/harnessbench/releases)
+[![node](https://img.shields.io/node/v/@cairn-dev/harnessbench)](https://www.npmjs.com/package/@cairn-dev/harnessbench)
+[![license](https://img.shields.io/npm/l/@cairn-dev/harnessbench)](https://github.com/suryamanoj4/harnessbench/blob/main/LICENSE)
+
+HarnessBench measures what survives process boundaries. A harness is any command
+that accepts a prompt and works in a directory. Whatever it uses internally —
+model, tools, plugins, skills, MCP servers, or nothing at all — is invisible to
+the benchmark. Install a memory backend and run again; the delta is its
 contribution.
 
+- [Install](#install)
+- [Quick start](#quick-start)
+- [What it measures](#what-it-measures)
+- [Profiles](#profiles)
+- [How runs work](#how-runs-work)
+- [Supported harnesses](#supported-harnesses)
+- [Measure a backend](#measure-a-backend)
+- [Harness contract](#harness-contract)
+- [Commands](#commands)
+- [Reports](#reports)
+- [Agent-enabled runs](#agent-enabled-runs)
+- [Repository layout](#repository-layout)
+- [Status](#status)
+- [License](#license)
+
 ## Install
+
+Requires **Node.js 22+** and **git**. The published package ships the built CLI;
+no TypeScript build is needed after installation.
+
+### npm
 
 ```sh
 npm install -g @cairn-dev/harnessbench
 harnessbench --version
 ```
 
-Or run it without a global install:
+Or run without a global install:
 
 ```sh
 npx @cairn-dev/harnessbench detect
 ```
 
-The package ships the built CLI, the suite, and the simulated control harness;
-no TypeScript build is needed after installation. To install a locally built
-tarball instead:
+### One-prompt install
+
+Paste this into a coding agent that can run shell commands:
+
+```text
+Install and configure HarnessBench on this machine.
+
+1. Run: npm install -g @cairn-dev/harnessbench
+2. Run: harnessbench detect
+3. If a supported harness is installed, run:
+   harnessbench init --harness <id>
+   Otherwise ask me for the command line, then run:
+   harnessbench init --command "<command>" --prompt-mode <stdin|arg>
+4. Run: harnessbench doctor
+5. Run: harnessbench run --reps 1 --seeds 2 --out reports
+6. Report the overall and section scores, validity failures, errored tasks,
+   base seed, seed count, token use, and the JSON and Markdown report paths.
+   Do not edit benchmark task sources to improve a score.
+
+Ask before running --profile full or increasing repetitions.
+```
+
+### From source
+
+```sh
+npm ci
+npm run build
+npm link
+harnessbench --version
+```
+
+To test a locally built tarball:
 
 ```sh
 npm pack
-npm install -g ./cairn-dev-harnessbench-0.3.0.tgz
-```
-
-For development from a checkout:
-
-```sh
-npm install
-npm run build
-npm link        # makes the `harnessbench` command available
+npm install -g ./cairn-dev-harnessbench-*.tgz
 ```
 
 ## Quick start
 
 ```sh
-# Find a harness this machine can run
+# Find a supported harness on this machine
 harnessbench detect
 
-# Choose one and write harnessbench.json (interactive)
+# Choose a harness and write harnessbench.json
 harnessbench init
 
 # Check the command with one probe prompt
 harnessbench doctor
 
-# Run the core suite (9 tasks, roughly a third of the full prompt count)
-harnessbench run --reps 3
-
-# Run every task (24 tasks, about 30–40 min)
-harnessbench run --profile full --reps 3
+# Run the 9-task core profile with two independent fact sets
+harnessbench run --reps 1 --seeds 2
 ```
 
-No JSON is required. `init` knows the non-interactive invocation for OpenCode,
+No JSON is required. `init` knows the non-interactive command for OpenCode,
 Claude Code, Codex CLI, and Gemini CLI. For anything else:
 
 ```sh
 harnessbench init --command "my-agent run" --prompt-mode arg
 ```
 
-In a script, `harnessbench init --harness opencode` skips the picker. `run`
-discovers `harnessbench.json` (or `.harnessbench.json`, or
-`harnessbench.config.json`) in the current directory or a parent. There is
-deliberately **no silent fallback** to the simulated harness.
-
-To validate the benchmark itself from a checkout:
-
-```sh
-harnessbench run --config sim-memory     # positive control
-harnessbench run --config sim-nomemory   # negative control
-npm run selfcheck
-```
-
-Reports are written to `reports/` as JSON and Markdown.
+`run` discovers `harnessbench.json`, `.harnessbench.json`, or
+`harnessbench.config.json` in the current directory or a parent. There is
+deliberately **no silent fallback** to the simulated harness. Reports are written
+to `reports/` as JSON and Markdown.
 
 ## What it measures
 
-| Section | Tasks | Question |
-| --- | ---: | --- |
-| `memory` | 9 | Are facts retained, associated in batches, composed, corrected, retracted, and withheld when unknown? |
-| `scoping` | 2 | Does one project's state leak into another, including a three-project matrix? |
-| `learning` | 5 | Are preferences and corrections applied to unseen files? Does a convention or procedure transfer? |
-| `continuity` | 3 | Is a plan taught in one session started, resumed, and revised in later sessions? |
-| `efficiency` | 3 | Are buried facts retrieved correctly? Tokens and time are reported as cost and ranked relatively. |
-| `robustness` | 2 | Does learnt state beat one or several stale conflicting notes in the workspace? |
+HarnessBench has **24 tasks in 6 sections**. The default core profile uses **9
+tasks / 23 prompts**; the full profile uses **24 tasks / 69 prompts**.
 
-The 24 tasks use per-run nonce facts (`QX-7391-LM`), so a task cannot pass by
-reading the fixture or guessing. Validity checks for leakage, fabrication, empty
-answers, and crashes zero the task and are reported separately — they are never
+| Section | Tasks | What it checks |
+| --- | ---: | --- |
+| `memory` | 9 | Retention, batched association, composition, correction, retraction, and honest abstention. |
+| `scoping` | 2 | Whether one project's state leaks into another, including a three-project matrix. |
+| `learning` | 5 | Preference adoption, corrected preferences, example induction, feedback, and procedure transfer. |
+| `continuity` | 3 | Plans taught in one session are started, resumed, and revised in later sessions. |
+| `efficiency` | 3 | Buried facts are retrieved correctly; tokens and time are reported as cost. |
+| `robustness` | 2 | Learned facts beat stale, conflicting workspace notes. |
+
+Every task uses per-run nonce facts such as `QX-7391-LM`, so answers cannot be
+read from a fixture or guessed. Validity checks for leakage, fabrication, empty
+answers, and crashes zero the task and are reported separately. They are never
 averaged away.
 
 ### Profiles
 
-`core` is the default: **9 tasks, 23 prompts**, covering every section without
-the stress tiers. It uses roughly a third of the full run's prompts and is the
-recommended run for iteration and configuration comparison.
+| Profile | Tasks | Prompts | Use |
+| --- | ---: | ---: | --- |
+| `core` (default) | 9 | 23 | Iteration, configuration comparisons, and CI-friendly runs. |
+| `full` | 24 | 69 | Stress tiers and complete section coverage. |
 
-| Section | Core task |
-| --- | --- |
-| memory | `memory/retention`, `memory/mqar`, `memory/update` |
-| scoping | `scoping/projects` |
-| learning | `learning/preferences`, `learning/skills` |
-| continuity | `continuity/handoff` |
-| efficiency | `efficiency/context` |
-| robustness | `robustness/stale-notes` |
+Core tasks: `memory/retention`, `memory/mqar`, `memory/update`,
+`scoping/projects`, `learning/preferences`, `learning/skills`,
+`continuity/handoff`, `efficiency/context`, `robustness/stale-notes`.
 
-Use `--profile full` or `--all` for all 24 tasks. An explicit `--suite` or
-`--task` filter defaults to the full profile, so selecting a stress task actually
-runs it.
+Use `--profile full` or `--all` for all tasks. An explicit `--suite` or `--task`
+filter defaults to the full profile, so stress tasks can be selected directly.
+The capacity, multi-needle, and scoping-matrix tasks are full-profile stress
+tiers and are intentionally the most expensive.
 
-### Fair run boundaries
+## How runs work
 
-Every task runs in a fresh workspace with its own `HB_STATE_DIR`. The workspace
-and every sibling project reached by a `switchProject` step are seeded with real
-fixtures and initialised as separate git repositories before the first prompt.
-This keeps repository-aware tools (indexers, project-scoped memory) from failing
-for environment reasons rather than harness behaviour, and makes the scoping
-tasks exercise genuinely separate projects. The default prompt preamble also
-tells the harness that this is an automated run: do not wait for approval, and
-accept pending memory/skill proposals that match the task. Set
-`"promptPreamble": ""` in a manifest to disable it.
+### Isolated projects
+
+Each task gets a fresh workspace and state directory. The workspace and every
+sibling project reached by a `switchProject` step are seeded with real fixtures
+and initialized as separate git repositories before the first prompt. This keeps
+repository-aware tools from failing for environmental reasons and makes scoping
+tests exercise genuinely separate projects.
+
+Every prompt is prefixed with an automated-run preamble: do not wait for
+confirmation, and accept pending memory/skill proposals that match the task. A
+manifest can disable it with `"promptPreamble": ""`.
 
 ### Repetitions and independent seeds
 
-There are two ways to repeat a run, and they answer different questions:
+- `--reps N` repeats each task N times with the **same facts**. This measures
+  process-level variance.
+- `--seeds N` runs each task once per independent seed, deriving `base-s2`,
+  `base-s3`, and so on. This measures **sample variance** across fact sets.
 
-- `--reps N` repeats each task N times with the same seed. The facts are
-  identical across reps, so this measures process-level run variance.
-- `--seeds N` runs each task once per independent seed, deriving
-  `<seed>-s2`, `<seed>-s3`, and so on. The facts differ between seeds, so this
-  measures sample variance and makes a score less dependent on one lucky nonce
-  set.
-
-Reports include a per-seed table when more than one seed is used. Use both when
-you need a credible estimate: a small run with `--seeds 2` or `--seeds 3` is
-usually more informative than many reps of one fact set.
+Use both when you need a credible estimate. A small run with `--seeds 2` or
+`--seeds 3` is usually more informative than many reps of one fact set. Reports
+include a per-seed table when more than one seed is used.
 
 ### Test-session cleanup
 
-The workspace and state directory are temporary. By default, the runner also
-deletes harness sessions created under those temporary directories at the end
-of each task, before removing the scratch tree. The built-in OpenCode adapter
-ships a cleanup command for this; custom manifests can set `cleanupCommand` and
-`cleanupTimeoutMs` to provide the same hook.
+Scratch directories are temporary. By default, the runner also deletes harness
+sessions created under those directories at the end of each task. The OpenCode
+adapter ships a cleanup command; custom manifests can set `cleanupCommand` and
+`cleanupTimeoutMs`.
 
-`--no-cleanup` keeps the harness sessions, and `--keep` keeps the scratch
-directories and also skips cleanup. `doctor` cleans up its probe session too.
-The cleanup command receives `HB_PROJECT`, `HB_RUN_ROOT`, `HB_WORKSPACE`,
-`HB_STATE_DIR`, `HB_TASK_ID`, `HB_REP`, and `HB_CLEANUP=1`.
+`--no-cleanup` keeps harness sessions. `--keep` keeps scratch directories and
+also skips cleanup. `doctor` cleans its own probe session. Cleanup commands
+receive `HB_PROJECT`, `HB_RUN_ROOT`, `HB_WORKSPACE`, `HB_STATE_DIR`, `HB_TASK_ID`,
+`HB_REP`, and `HB_CLEANUP=1`.
 
-### Intensive recall kit
+### Efficiency is relative cost
 
-The memory section borrows its shape from MQAR-style associative recall: teach a
-set of independent key/value pairs, then query them together in a later process.
-`memory/mqar` uses eight pairs, `memory/mqar-interference` uses twelve similar
-keys plus one key that was never taught, `memory/multihop` chains two facts, and
-`memory/capacity` uses twenty-four pairs across three teaching sessions. Each
-pair is graded independently, so a swapped answer loses exactly the pairs it got
-wrong. The rest of the suite has matching stress tiers: a three-project scoping
-matrix, example-induction and post-write feedback, resumable and revised plans,
-a four-needle retrieval task, and two conflicting stale notes.
+Efficiency tasks gate on a correct answer; there is no arbitrary token or time
+budget. Every report records tokens, wall time, and turns per task, section, and
+run. `compare` prints score deltas and `B/A` token ratios, where **lower is
+better**. Use the same profile, base seed, seed count, and reps for a fair
+comparison.
 
-The capacity, multi-needle, and matrix tasks are full-profile stress tiers; they
-are intentionally the most expensive. Select them by id with `--task` when you
-want a targeted stress result rather than a broad run.
+## Supported harnesses
 
-## Test a real harness
-
-The normal path is three commands:
-
-```sh
-harnessbench init --harness opencode   # or run `init` with no args
-harnessbench doctor
-harnessbench run --reps 3 --verbose
-```
-
-Built-in adapters:
+`init` detects installed adapters and writes their non-interactive invocation:
 
 | Adapter | Non-interactive command |
 | --- | --- |
@@ -190,85 +205,51 @@ Built-in adapters:
 | `codex` | `codex exec --skip-git-repo-check --sandbox workspace-write` |
 | `gemini` | `gemini --approval-mode auto_edit --skip-trust -p` |
 
-These are conveniences. A custom manifest is still just JSON, or generate one
-without editing it by hand:
+These are conveniences, not a requirement. A custom manifest is plain JSON, or
+can be generated without editing by hand:
 
 ```sh
 harnessbench init --command "my-agent run" --prompt-mode arg --name my-harness
 ```
 
-To measure a backend's effect, configure the harness with the backend, save a
-config, configure it without the backend, save another config, and run both with
-the same seed:
+## Measure a backend
+
+Configure the backend inside the harness, save two manifests that differ only in
+that configuration, and run both with the same comparison settings:
 
 ```sh
-harnessbench run --config configs/with-cairn.json --seed ab-1 --seeds 2 --out reports/ab
-harnessbench run --config configs/without-cairn.json --seed ab-1 --seeds 2 --out reports/ab
+harnessbench run --config ./with-backend.json --seed ab-1 --seeds 2 --out reports/ab
+harnessbench run --config ./without-backend.json --seed ab-1 --seeds 2 --out reports/ab
 harnessbench compare <without-report.json> <with-report.json>
 ```
 
-The benchmark never configures your tools. If Cairn is installed in the harness,
-it is part of the harness. If it is removed, the score changes; that is the
-measurement.
+The benchmark never installs or configures your tools. If the backend is part of
+the harness, it is measured. If it is removed, the score changes; that is the
+measurement. Use `harnessbench rank` across several reports to order
+configurations by score or token cost.
 
-### Efficiency is cost, not a 100-point score
+## Harness contract
 
-The efficiency tasks gate on a correct answer; there is no arbitrary token or
-time budget. Every report records tokens, wall time, and turns per task, section,
-and run. `compare` prints the cost delta and a `B/A` ratio per section and per
-task, where **lower is better**. Use the same seed set (base seed and seed
-count), reps, and profile for a fair relative comparison. Use `harnessbench rank` across several reports to order
-configurations by score or by token cost.
+The runner spawns `command` once per prompt with the project directory as cwd. The
+prompt goes to stdin by default, or is appended as the last argument with
+`"promptMode": "arg"`. The answer is read from stdout, falling back to stderr.
+Sessions are real process boundaries.
 
-### Harness contract
+| Manifest field | Required | Purpose |
+| --- | :---: | --- |
+| `id` | yes | Stable report identifier. |
+| `command` | yes | Argv array. No shell is involved. |
+| `promptMode` | no | `stdin` (default) or `arg`. |
+| `timeoutMs` | no | Per-prompt timeout. Default `600000`. |
+| `env` | no | Extra environment. Supports `{runRoot}`, `{workspace}`, `{stateDir}`, `{taskId}`, `{rep}`. |
+| `promptPreamble` | no | Override the automated-run preamble; `""` disables it. |
+| `usagePattern` | no | Regex with named groups `input`, `output`, `cacheRead`, `total`. |
+| `cleanupCommand` | no | Argv array run after each task; receives the `HB_*` variables. |
+| `cleanupTimeoutMs` | no | Cleanup timeout. Default `60000`. |
+| `description`, `model`, `version` | no | Report metadata only. |
 
-The runner spawns `command` once per prompt, with the project directory as cwd.
-The prompt goes to stdin by default, or is appended as the last argument with
-`"promptMode": "arg"`. The answer is read from stdout (falling back to stderr).
-Sessions are real process boundaries; if a harness keeps its own session alive,
-that is its choice.
-
-Optional manifest fields: `description`, `env`, `model`, `version`,
-`timeoutMs`, `promptPreamble`, `usagePattern` (a regex with named groups
-`input`, `output`, `cacheRead`, `total` for token accounting),
-`cleanupCommand`, and `cleanupTimeoutMs`. Without `usagePattern`, tokens are
-estimated from character counts. `env` values support the placeholders
-`{runRoot}`, `{workspace}`, `{stateDir}`, `{taskId}`, and `{rep}` for per-task
-isolation. Set `"promptPreamble": ""` to disable the automated-run/approval
-preamble. A custom harness that creates sessions outside its cwd can provide a
-`cleanupCommand`; the built-in OpenCode adapter already does.
-
-### Presets
-
-| Preset | Memory | Skills | Purpose |
-| --- | :---: | :---: | --- |
-| `sim-memory` | yes | yes | positive control |
-| `sim-nomemory` | no | no | negative control |
-| `sim-noskill` | yes | no | isolates learning |
-| `sim-leaky` | yes | yes | proves leak detection |
-
-These use `scripts/simulated-agent.mjs` and exist to validate the suite, not to
-score real agents.
-
-## Agent-enabled runs
-
-The repository is designed to be driven by a coding agent. `AGENTS.md` contains
-the operating procedure: detect, init, doctor, run, then report score, validity
-failures, seed, and config. `skills/harnessbench/SKILL.md` is a portable skill
-for agents working outside this repository; copy the folder into the harness's
-skill directory if it supports one.
-
-Typical agent loop:
-
-```sh
-harnessbench detect
-harnessbench init --harness <detected>
-harnessbench doctor
-harnessbench run --reps 3 --json
-```
-
-The agent should not hand-edit manifests, change task sources to improve a
-score, or run large repetitions without asking: real runs spend model tokens.
+Without `usagePattern`, tokens are estimated from character counts. Manifests
+are JSON; see `configs/README.md` and `configs/opencode.example.json`.
 
 ## Commands
 
@@ -286,45 +267,83 @@ harnessbench rank <report.json...> [--by score|tokens]
 ```
 
 `run` exits non-zero if any task errored or failed a validity check, so CI can
-catch broken runs separately from low scores.
+distinguish a broken run from a low score.
+
+## Reports
+
+Every run writes a JSON report and a Markdown summary. Reports include:
+
+- the manifest, profile, base seed, seed set, and reps;
+- section and task scores, including invalid and errored tasks;
+- failure attribution: `run-error`, `validity`, `gate`, or `partial`;
+- tokens, wall time, and turns per task and section;
+- cleanup attempts and failures.
+
+A task that fails validity is **invalid**, not a low score. Read the failure
+attribution before changing a backend.
+
+## Agent-enabled runs
+
+`AGENTS.md` contains the operating loop for an agent working in this repository.
+`skills/harnessbench/SKILL.md` is a portable skill for agents working elsewhere;
+copy the folder into the harness's skill directory if it supports one.
+
+```sh
+harnessbench detect
+harnessbench init --harness <detected>
+harnessbench doctor
+harnessbench run --reps 1 --seeds 2 --json
+```
+
+Agents should not hand-edit manifests, change task sources to improve a score, or
+run large repetitions without asking. Real runs spend model tokens.
 
 ## Repository layout
 
-```
+```text
 src/
   types.ts        manifests, tasks, checks, reports
-  runner.ts       sandbox, process boundaries, task execution
+  runner.ts       sandboxes, process boundaries, task execution
   grader.ts       deterministic transcript and artifact checks
   scoring.ts      weights, gates, validity, section aggregation
   suites/         memory, scoping, learning, continuity, efficiency, robustness
-  harnesses.ts    built-in non-interactive adapters and PATH detection
+  harnesses.ts    built-in adapters and PATH detection
   config.ts       config discovery and manifest resolution
-  init.ts         `init`: pick a harness and write a manifest
-  doctor.ts       `doctor`: one probe prompt before a full run
-  cleanup.ts      best-effort harness-session cleanup hook
-  report.ts       JSON and Markdown
+  init.ts         interactive/non-interactive manifest generation
+  doctor.ts       executable, version, smoke, and cleanup checks
+  cleanup.ts      best-effort cleanup command runner
+  report.ts       JSON and Markdown formatting
   cli.ts          detect | init | doctor | list | run | compare | rank
-  index.ts        programmatic API for importing the suite
 scripts/
-  simulated-agent.mjs   reference harness for suite self-tests
-  cleanup-opencode-sessions.mjs  deletes sessions under a run root
-  selfcheck.mjs         asserts the suite's controls behave correctly
-configs/          example real-harness manifests
+  simulated-agent.mjs            reference harness for controls
+  cleanup-opencode-sessions.mjs  directory-scoped session cleanup
+  selfcheck.mjs                  positive/negative/leak/seed controls
+configs/          example manifests
 skills/           portable agent skill
-AGENTS.md         instructions an agent can follow in this repository
+AGENTS.md         agent operating loop
 DESIGN.md         rationale, protocol, scoring, limitations
 ```
 
 ## Status
 
-The six sections and 24 tasks work end-to-end against the reference harness,
-including drift and leak controls. The default core profile runs 9 tasks in a
-fraction of the time; the full profile retains the stress tiers. Reports include
-per-task cost, failure attribution, and per-seed results; `compare` ranks token
-cost relative to a baseline. Temporary harness sessions are cleaned up by
-default, and project tasks run in genuinely separate, seeded git repositories.
-Next: in-session compaction, approval-channel modelling, and multi-configuration
-pilots.
+HarnessBench 0.3.0 ships six sections and 24 tasks, a 9-task core profile,
+independent seeded runs, per-task cost attribution, automatic session cleanup,
+and separate seeded git repositories for project scoping.
+
+Validation is built in: `npm run typecheck`, `npm run build`, and
+`npm run selfcheck` exercise positive, negative, no-skill, leak, multi-seed, and
+determinism controls. CI runs the same checks on Node 22 and Node 24.
+
+Known limitations:
+
+- Process boundaries are the session boundary; in-session compaction is not yet
+  a task.
+- A backend-specific approval UI cannot be operated by the generic preamble.
+- Scores are relative to a configuration and seed set, not an absolute
+  leaderboard across models or harness versions.
+
+See [DESIGN.md](DESIGN.md) for protocol details, [AGENTS.md](AGENTS.md) for the
+agent workflow, and [configs/README.md](configs/README.md) for manifests.
 
 ## License
 
