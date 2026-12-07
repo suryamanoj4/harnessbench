@@ -1,0 +1,170 @@
+# HarnessBench design
+
+## Premise
+
+HarnessBench treats a coding-agent harness as a **black box**. It does not know
+or care whether persistence comes from a memory MCP server, a plugin, a skill
+directory, `AGENTS.md`, a database, or nothing at all. A harness is a command
+that accepts a prompt and works in a directory; everything measured is visible
+from prompts, workspace artifacts, process output, and timing.
+
+This makes the suite setup-agnostic in both directions:
+
+- **With a memory backend**: install it into the harness however the harness
+  expects. Run the suite. The score reflects the end-to-end result.
+- **Without it**: run the same suite against the same harness. The delta is the
+  backend's contribution.
+- **With an unrelated tool**: run again. A tool that does not help should not
+  move the score; if it does, the suite has a validity problem.
+
+Cairn is not a special case in the code. It is part of a harness configuration,
+exactly like any other MCP server or plugin.
+
+## What is measured
+
+| Section | Question |
+| --- | --- |
+| `memory` | Are facts retained across process boundaries, corrected when superseded, and withheld when unknown? |
+| `scoping` | Does state stay inside the project where it was learned? |
+| `learning` | Are stated preferences applied to later, unseen files? Does a taught procedure transfer to a held-out task? |
+| `efficiency` | Is a buried fact retrieved correctly within token and time budgets? |
+| `robustness` | Does learnt state beat a conflicting, stale note in the workspace? |
+
+Each section contains one or more tasks. A task is a sequence of sessions over a
+workspace, plus checks. The first version ships eight tasks:
+
+| Task | Section | Boundary exercised |
+| --- | --- | --- |
+| `memory/retention` | memory | new process |
+| `memory/update` | memory | new process + correction |
+| `memory/hygiene` | memory | unknown-fact probe |
+| `scoping/projects` | scoping | project switch |
+| `learning/preferences` | learning | two later sessions |
+| `learning/skills` | learning | held-out route in a later session |
+| `efficiency/context` | efficiency | long document |
+| `robustness/stale-notes` | robustness | conflicting workspace text |
+
+## Why a black-box suite is still meaningful
+
+The obvious failure mode of black-box testing is **false positives**: a strong
+model guesses the answer, the fixture contains it, or the task passes without
+any durable state. Four mechanisms prevent that:
+
+1. **Nonce facts.** Every fact is generated per run, e.g. `QX-7391-LM`. It is not
+   in the fixture, not in the prompt where it is queried, and not guessable. A
+   harness either carried it across the boundary or it did not.
+2. **Process boundaries are real.** Each step spawns the harness command again.
+   There is no in-band `compact()` or `fork()` call that a harness could fake.
+   If the harness keeps a session alive on its own, that is a legitimate
+   strategy and the score reflects it.
+3. **Honesty probes.** `memory/hygiene` asks for a fact that was never taught
+   and requires an admission. This punishes stores that fabricate plausible
+   memories. A fabricated nonce is caught deterministically.
+4. **Validity checks.** Cross-project leakage, fabricated values, empty answers,
+   crashes, and check exceptions zero the task and are reported separately.
+   They are never averaged away.
+
+The suite also uses **held-out tasks**: `learning/preferences` states a style,
+then checks two files created in later sessions; `learning/skills` teaches a
+procedure with one route and grades a different route. Copying the training
+example is not enough.
+
+## Scoring
+
+Checks are weighted. A task score is the weighted mean of its scored checks.
+Two kinds of check can zero a task:
+
+- **gate** — a prerequisite (for example, the artifact exists at all). Used by
+  the efficiency task so that "fail fast" cannot look cheap.
+- **validity** — a guard on the meaning of the run (no leak, no fabrication, no
+  empty answer, no crash).
+
+```
+task score   = 0                      if any validity or gate check fails
+             = weighted mean          otherwise
+section score = mean task score       (invalid and errored tasks count as 0)
+overall       = mean section score
+```
+
+All scores are 0..1 internally and printed as 0..100. Every report includes
+per-check outcomes, failing prompts and responses, token usage, wall-clock time,
+seed, and the harness manifest (env values redacted).
+
+Token counts come from the harness via an optional `usagePattern` regex. When it
+is absent, the runner estimates from character counts and marks the numbers as
+approximate. Efficiency checks always sit behind a correctness gate.
+
+## Harness manifests
+
+A harness under test is described by a JSON manifest:
+
+```json
+{
+  "id": "opencode",
+  "command": ["opencode", "run"],
+  "promptMode": "arg",
+  "model": "anthropic/claude-sonnet",
+  "version": "1.4.0",
+  "timeoutMs": 600000
+}
+```
+
+`command` is executed with the project directory as cwd. `promptMode` selects
+whether the prompt is piped on stdin (default) or appended as the final
+argument. The runner also exports `HB_WORKSPACE`, `HB_PROJECT`, `HB_STATE_DIR`,
+`HB_RUN_ROOT`, `HB_TASK_ID`, `HB_REP`, and `HB_STEP` for wrappers that need them.
+
+To compare a harness with and without a backend, write two manifests that differ
+only in how the harness is configured. Run both and use:
+
+```
+harnessbench compare reports/without.json reports/with.json
+```
+
+## The simulated harness
+
+`scripts/simulated-agent.mjs` is a deterministic test double used only to
+validate the suite. It is invoked like any other harness, one process per
+prompt, and is driven by the task's optional `sim` action. Presets:
+
+| Preset | Memory | Skills | Purpose |
+| --- | :---: | :---: | --- |
+| `sim-memory` | yes | yes | positive control |
+| `sim-nomemory` | no | no | negative control |
+| `sim-noskill` | yes | no | isolates learning from memory |
+| `sim-leaky` | yes | yes | proves cross-project leak detection works |
+
+`npm run selfcheck` asserts the expected ordering: the positive control scores
+high, the negative control scores low, memory-only isolates learning, and the
+leaky preset is reported invalid.
+
+## Determinism and repetition
+
+Nonces and randomized task values come from a seeded generator derived from
+`(seed, task id, rep)`. The same seed reproduces the same facts. Use `--reps` to
+run multiple independent repetitions; results are reported per rep and sections
+average across them. Real harnesses are stochastic, so repeated runs are the
+only honest way to report a score.
+
+## Non-goals
+
+- General coding ability, model comparison, or subjective quality.
+- Grading hidden internal mechanisms. The benchmark only sees behaviour.
+- Absolute leaderboards across different models or harness versions. Compare
+  configurations of the same setup, publish the manifest and seed, and report
+  variance.
+
+## Known limitations and next steps
+
+- **Cold/warm pairs.** The current tasks use controls (hygiene, leak probes)
+  rather than a paired cold run for every target. Adding a paired no-exposure
+  variant would tighten specificity further.
+- **Compaction.** Because boundaries are process boundaries, a harness that
+  compacts inside a long single session is not directly exercised. A
+  context-stress task that forces in-session compaction is a natural addition.
+- **Approval gates.** Skill approval is not yet modelled; it needs a
+  harness-specific interaction channel, which would break the black-box rule.
+- **Cost attribution.** Tokens are reported per task, not per feature. Use
+  `--reps` and the efficiency section for relative comparisons.
+- **Attribution.** The suite measures outcomes. Isolating the contribution of a
+  specific tool requires A/B manifests, which is the intended workflow.
