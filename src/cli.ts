@@ -477,6 +477,10 @@ async function main(): Promise<void> {
     console.log(pkg.version ?? "0.0.0");
     return;
   }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(USAGE);
+    return;
+  }
 
   if (command === "compare") {
     const [aFile, bFile] = rest;
