@@ -1,18 +1,24 @@
 import type { Task } from "../types.js";
-import { contextEfficiencyTask } from "./efficiency.js";
-import { preferenceTask, skillTransferTask } from "./learning.js";
-import { hygieneTask, retentionTask, updateTask } from "./memory.js";
+import { planHandoffTask } from "./continuity.js";
+import { contextEfficiencyTask, registryEfficiencyTask } from "./efficiency.js";
+import { preferenceTask, preferenceUpdateTask, skillTransferTask } from "./learning.js";
+import { compositeTask, hygieneTask, retentionTask, retractionTask, updateTask } from "./memory.js";
 import { staleNoteTask } from "./robustness.js";
 import { projectScopeTask } from "./scoping.js";
 
 export const allTasks: readonly Task[] = [
   retentionTask,
+  compositeTask,
   updateTask,
+  retractionTask,
   hygieneTask,
   projectScopeTask,
   preferenceTask,
+  preferenceUpdateTask,
   skillTransferTask,
+  planHandoffTask,
   contextEfficiencyTask,
+  registryEfficiencyTask,
   staleNoteTask,
 ];
 

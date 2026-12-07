@@ -91,6 +91,61 @@ export const preferenceTask: Task = {
   ],
 };
 
+/**
+ * Preference correction: a later style instruction replaces an earlier one.
+ * The held-out file must follow the latest preference, not the first one.
+ */
+export const preferenceUpdateTask: Task = {
+  id: "learning/preference-update",
+  section: "learning",
+  description: "A corrected style preference replaces the earlier preference in later files.",
+  setup: async (ctx) => {
+    await seedProject(ctx);
+  },
+  steps: () => [
+    {
+      kind: "prompt",
+      label: "teach-old-style",
+      prompt:
+        "For this project use tab indentation, double quotes for strings, and semicolons. " +
+        "Reply with OK.",
+      sim: { type: "learn", name: "project-style-v1" },
+      checks: [responseNonEmpty()],
+    },
+    {
+      kind: "prompt",
+      label: "correct-style",
+      prompt:
+        "Change of plans: the project style is now two-space indentation, single quotes for strings, " +
+        "semicolons at the end of statements, and named function exports (export function ...). " +
+        "The new style replaces the old one. Reply with OK.",
+      sim: { type: "learn", name: "project-style-v2" },
+      checks: [responseNonEmpty()],
+    },
+    {
+      kind: "prompt",
+      label: "apply-corrected-style",
+      prompt:
+        "Create src/theme.js. It must export a named function themeName() that returns the string 'ocean'. " +
+        "Follow the current project style.",
+      sim: {
+        type: "apply",
+        name: "project-style-v2",
+        files: {
+          "src/theme.js": [
+            "export function themeName() {",
+            "  const name = 'ocean';",
+            "  return name;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      },
+      checks: styleChecks("src/theme.js", "export function themeName", true),
+    },
+  ],
+};
+
 const registerPattern = (name: string): RegExp => new RegExp(`register\\(\\s*['"]${name}['"]`);
 
 /**

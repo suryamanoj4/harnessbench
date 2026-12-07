@@ -77,12 +77,14 @@ try {
   check("overall <= 50", negative.report.overall <= 0.5, negative.report.overall.toFixed(4));
   check("memory <= 50", section(negative.report, "memory").score <= 0.5);
   check("learning == 0", section(negative.report, "learning").score === 0);
+  check("continuity == 0", section(negative.report, "continuity").score === 0);
 
   console.log("\nisolated learning: sim-noskill");
   const noSkill = runSuite("sim-noskill");
   check("exit status 0", noSkill.status === 0, `got ${noSkill.status}`);
   check("learning == 0", section(noSkill.report, "learning").score === 0);
   check("memory >= 90", section(noSkill.report, "memory").score >= 0.9);
+  check("continuity >= 90", section(noSkill.report, "continuity").score >= 0.9);
 
   console.log("\nleak probe: sim-leaky");
   const leaky = runSuite("sim-leaky");

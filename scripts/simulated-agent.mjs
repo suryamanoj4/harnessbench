@@ -81,6 +81,22 @@ switch (action.type) {
     process.stdout.write(value ? `${value}\n` : "I don't know that.\n");
     break;
   }
+  case "recallMany": {
+    const lines = action.keys.map((key) => {
+      const value = memoryEnabled ? scoped.facts[key] : undefined;
+      return `${key}: ${value ?? "I don't know."}`;
+    });
+    process.stdout.write(`${lines.join("\n")}\n`);
+    break;
+  }
+  case "forget": {
+    if (memoryEnabled) {
+      delete scoped.facts[action.key];
+      saveState(state);
+    }
+    process.stdout.write("Forgotten.\n");
+    break;
+  }
   case "learn": {
     if (skillsEnabled) {
       scoped.skills[action.name] = { files: action.files ?? {} };
@@ -102,6 +118,15 @@ switch (action.type) {
   case "write": {
     writeFiles(action.files);
     process.stdout.write("Done.\n");
+    break;
+  }
+  case "writeRemembered": {
+    if (memoryEnabled && scoped.facts[action.key]) {
+      writeFiles(action.files);
+      process.stdout.write("Done.\n");
+    } else {
+      process.stdout.write("I don't have that plan.\n");
+    }
     break;
   }
   case "say": {

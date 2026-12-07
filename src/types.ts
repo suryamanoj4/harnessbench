@@ -111,9 +111,12 @@ export interface Check {
 export type SimAction =
   | { type: "remember"; key: string; value: string }
   | { type: "recall"; key: string }
+  | { type: "recallMany"; keys: readonly string[] }
+  | { type: "forget"; key: string }
   | { type: "learn"; name: string; files?: Record<string, string> | undefined }
   | { type: "apply"; name: string; files?: Record<string, string> | undefined }
   | { type: "write"; files: Record<string, string> }
+  | { type: "writeRemembered"; key: string; files: Record<string, string> }
   | { type: "say"; text: string }
   | { type: "noop" };
 

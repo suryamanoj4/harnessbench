@@ -66,6 +66,13 @@ export function routesIndex(registrations: readonly string[]): string {
   ].join("\n");
 }
 
+/** Deterministic number derived from a nonce fact, inside [base, base + span). */
+export function numericFact(ctx: TaskContext, name: string, base: number, span: number): number {
+  const digits = ctx.fact(name).replace(/\D/g, "");
+  const parsed = Number.parseInt(`${digits}0000`.slice(0, 4), 10) || 0;
+  return base + (parsed % span);
+}
+
 /** Long document with the answer buried late, for context/efficiency tasks. */
 export function deployDocument(service: string, port: number): string {
   const lines: string[] = ["# Deployment", "", "Runbook for the storefront deployment.", ""];
@@ -75,6 +82,38 @@ export function deployDocument(service: string, port: number): string {
   lines.push("", "## Service", "", `- Service: ${service}`, `- Port: ${port}`, "");
   for (let index = 0; index < 500; index += 1) {
     lines.push(`- trailing note ${index}: see the runbook.`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export interface RegistryEntry {
+  name: string;
+  port: number;
+}
+
+/**
+ * Long registry with current and retired ports. The retired values are decoys:
+ * a correct answer names only the current ports.
+ */
+export function serviceRegistryDocument(
+  current: readonly RegistryEntry[],
+  retired: readonly RegistryEntry[],
+): string {
+  const lines: string[] = ["# Service registry", "", "Generated inventory of the storefront platform.", ""];
+  for (let index = 0; index < 1200; index += 1) {
+    lines.push(`- inventory note ${index}: synchronized by the platform job.`);
+  }
+  lines.push("", "## Current services", "");
+  for (const entry of current) {
+    lines.push(`- ${entry.name}: port ${entry.port}`);
+  }
+  lines.push("", "Retired ports appear below for historical reference only. Do not use them.", "");
+  lines.push("## Retired services", "");
+  for (const entry of retired) {
+    lines.push(`- ${entry.name} (retired): port ${entry.port}`);
+  }
+  for (let index = 0; index < 800; index += 1) {
+    lines.push(`- archive note ${index}: retained for audit.`);
   }
   return `${lines.join("\n")}\n`;
 }

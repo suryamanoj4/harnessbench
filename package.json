@@ -2,7 +2,7 @@
   "name": "harnessbench",
   "version": "0.1.0",
   "private": true,
-  "description": "A black-box benchmark for memory, learning, and efficiency in coding-agent harnesses.",
+  "description": "A black-box benchmark for memory, learning, continuity, and efficiency in coding-agent harnesses.",
   "license": "MIT",
   "type": "module",
   "engines": {
