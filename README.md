@@ -9,42 +9,69 @@ all — a series of multi-session tasks with unguessable facts and grades what
 comes out. Install a memory backend and run again: the delta is its
 contribution.
 
-## Quick start
+## Install
+
+```sh
+npm install -g harnessbench
+harnessbench --version
+```
+
+Or run it without a global install:
+
+```sh
+npx harnessbench detect
+```
+
+The package ships the built CLI, the suite, and the simulated control harness;
+no TypeScript build is needed after installation. If the registry package is not
+available yet, install the tarball:
+
+```sh
+npm pack
+npm install -g ./harnessbench-0.1.0.tgz
+```
+
+For development from a checkout:
 
 ```sh
 npm install
 npm run build
+npm link        # makes the `harnessbench` command available
+```
 
+## Quick start
+
+```sh
 # Find a harness this machine can run
-node dist/cli.js detect
+harnessbench detect
 
 # Choose one and write harnessbench.json (interactive)
-node dist/cli.js init
+harnessbench init
 
 # Check the command with one probe prompt
-node dist/cli.js doctor
+harnessbench doctor
 
 # Run the suite
-node dist/cli.js run --reps 3
+harnessbench run --reps 3
 ```
 
 No JSON is required. `init` knows the non-interactive invocation for OpenCode,
 Claude Code, Codex CLI, and Gemini CLI. For anything else:
 
 ```sh
-node dist/cli.js init --command "my-agent run" --prompt-mode arg
+harnessbench init --command "my-agent run" --prompt-mode arg
 ```
 
-In a script, `init --harness opencode` skips the picker. `run` discovers
-`harnessbench.json` (or `.harnessbench.json`, or `harnessbench.config.json`) in
-the current directory or a parent. There is deliberately **no silent fallback**
-to the simulated harness.
+In a script, `harnessbench init --harness opencode` skips the picker. `run`
+discovers `harnessbench.json` (or `.harnessbench.json`, or
+`harnessbench.config.json`) in the current directory or a parent. There is
+deliberately **no silent fallback** to the simulated harness.
 
-To validate the benchmark itself:
+To validate the benchmark itself from a checkout:
 
 ```sh
-node dist/cli.js run --config sim-memory     # positive control
-node dist/cli.js run --config sim-nomemory   # negative control
+harnessbench run --config sim-memory     # positive control
+harnessbench run --config sim-nomemory   # negative control
 npm run selfcheck
 ```
 
@@ -87,9 +114,9 @@ them when you want a stress result rather than a smoke test.
 The normal path is three commands:
 
 ```sh
-node dist/cli.js init --harness opencode   # or run `init` with no args
-node dist/cli.js doctor
-node dist/cli.js run --reps 3 --verbose
+harnessbench init --harness opencode   # or run `init` with no args
+harnessbench doctor
+harnessbench run --reps 3 --verbose
 ```
 
 Built-in adapters:
@@ -105,7 +132,7 @@ These are conveniences. A custom manifest is still just JSON, or generate one
 without editing it by hand:
 
 ```sh
-node dist/cli.js init --command "my-agent run" --prompt-mode arg --name my-harness
+harnessbench init --command "my-agent run" --prompt-mode arg --name my-harness
 ```
 
 To measure a backend's effect, configure the harness with the backend, save a
@@ -113,9 +140,9 @@ config, configure it without the backend, save another config, and run both with
 the same seed:
 
 ```sh
-node dist/cli.js run --config configs/with-cairn.json --seed ab-1 --out reports/ab
-node dist/cli.js run --config configs/without-cairn.json --seed ab-1 --out reports/ab
-node dist/cli.js compare <without-report.json> <with-report.json>
+harnessbench run --config configs/with-cairn.json --seed ab-1 --out reports/ab
+harnessbench run --config configs/without-cairn.json --seed ab-1 --out reports/ab
+harnessbench compare <without-report.json> <with-report.json>
 ```
 
 The benchmark never configures your tools. If Cairn is installed in the harness,
@@ -158,10 +185,10 @@ skill directory if it supports one.
 Typical agent loop:
 
 ```sh
-node dist/cli.js detect
-node dist/cli.js init --harness <detected>
-node dist/cli.js doctor
-node dist/cli.js run --reps 3 --json
+harnessbench detect
+harnessbench init --harness <detected>
+harnessbench doctor
+harnessbench run --reps 3 --json
 ```
 
 The agent should not hand-edit manifests, change task sources to improve a
@@ -198,6 +225,7 @@ src/
   doctor.ts       `doctor`: one probe prompt before a full run
   report.ts       JSON and Markdown
   cli.ts          detect | init | doctor | list | run | compare
+  index.ts        programmatic API for importing the suite
 scripts/
   simulated-agent.mjs   reference harness for suite self-tests
   selfcheck.mjs         asserts the suite's controls behave correctly

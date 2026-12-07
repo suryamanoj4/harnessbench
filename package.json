@@ -1,15 +1,51 @@
 {
   "name": "harnessbench",
   "version": "0.1.0",
-  "private": true,
   "description": "A black-box benchmark for memory, learning, continuity, and efficiency in coding-agent harnesses.",
   "license": "MIT",
   "type": "module",
-  "engines": {
-    "node": ">=22"
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "harnessbench": "./dist/cli.js"
+  },
+  "files": [
+    "dist/",
+    "scripts/",
+    "configs/",
+    "skills/",
+    "AGENTS.md",
+    "DESIGN.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "harness",
+    "benchmark",
+    "evaluation",
+    "coding-agent",
+    "memory",
+    "mqar",
+    "continuity"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/suryamanoj4/harnessbench.git"
+  },
+  "bugs": {
+    "url": "https://github.com/suryamanoj4/harnessbench/issues"
+  },
+  "homepage": "https://github.com/suryamanoj4/harnessbench#readme",
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc",
@@ -17,7 +53,9 @@
     "start": "node dist/cli.js",
     "bench": "npm run build && node dist/cli.js run --config sim-memory --verbose",
     "bench:nomemory": "npm run build && node dist/cli.js run --config sim-nomemory --verbose",
-    "selfcheck": "npm run build && node scripts/selfcheck.mjs"
+    "selfcheck": "npm run build && node scripts/selfcheck.mjs",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run selfcheck"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

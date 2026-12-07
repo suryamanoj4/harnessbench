@@ -9,8 +9,9 @@ HarnessBench is a black-box benchmark for coding-agent harnesses. It measures
 memory, scoping, learning, continuity, efficiency, and robustness across real
 process boundaries. It never inspects the harness's internals.
 
-Use the `harnessbench` executable when it is on PATH. In a HarnessBench checkout,
-substitute `node dist/cli.js` and run `npm install && npm run build` first.
+Use the `harnessbench` executable when it is on PATH, or `npx harnessbench` to
+run the published package without installing it. In a source checkout, run
+`npm install && npm run build` first and use `node dist/cli.js` or `npm link`.
 
 ## Run sequence
 

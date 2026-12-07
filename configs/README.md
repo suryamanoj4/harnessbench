@@ -3,15 +3,15 @@
 Each file here is an example manifest for a real harness. Prefer generating one:
 
 ```sh
-node dist/cli.js init --harness opencode
-node dist/cli.js doctor
-node dist/cli.js run --reps 3 --verbose
+harnessbench init --harness opencode
+harnessbench doctor
+harnessbench run --reps 3 --verbose
 ```
 
 To use an example directly:
 
 ```sh
-node dist/cli.js run --config ./configs/opencode.example.json --reps 3 --verbose
+harnessbench run --config ./configs/opencode.example.json --reps 3 --verbose
 ```
 
 ## Measuring a backend (for example Cairn)
@@ -21,11 +21,11 @@ configure it inside the harness, make two manifests that differ only in that
 setup, and compare the reports:
 
 ```sh
-node dist/cli.js init --harness opencode --out configs/opencode-without-cairn.json --name opencode-without-cairn
+harnessbench init --harness opencode --out configs/opencode-without-cairn.json --name opencode-without-cairn
 # then copy it to opencode-with-cairn.json and enable the backend in the harness
-node dist/cli.js run --config configs/opencode-without-cairn.json --seed ab-1 --reps 3 --out reports/ab
-node dist/cli.js run --config configs/opencode-with-cairn.json --seed ab-1 --reps 3 --out reports/ab
-node dist/cli.js compare reports/ab/<without-report>.json reports/ab/<with-report>.json
+harnessbench run --config configs/opencode-without-cairn.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench run --config configs/opencode-with-cairn.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench compare reports/ab/<without-report>.json reports/ab/<with-report>.json
 ```
 
 Use the same `--seed` and `--reps` for both sides. A backend with real durable

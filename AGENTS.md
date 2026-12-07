@@ -9,24 +9,26 @@ continuity, efficiency, and robustness. It never inspects a harness's internals.
 
 Follow these steps in order. Each step has a completion criterion.
 
-1. **Build.** Run `npm install` and `npm run build` if `dist/cli.js` is missing
-   or stale. Done when `node dist/cli.js --version` prints a version.
+1. **Build if source.** The published package ships the built CLI. In a source
+   checkout, run `npm install` and `npm run build` if `dist/cli.js` is missing or
+   stale, then use `node dist/cli.js` or `npm link`. Done when
+   `harnessbench --version` prints a version.
 
-2. **Detect.** Run `node dist/cli.js detect`. Done when you know which supported
+2. **Detect.** Run `harnessbench detect`. Done when you know which supported
    adapters are installed and whether a config file was found.
 
-3. **Initialise.** If no config exists, run `node dist/cli.js init --harness
-   <id>` for a detected adapter or `node dist/cli.js init --command "<line>"
+3. **Initialise.** If no config exists, run `harnessbench init --harness
+   <id>` for a detected adapter or `harnessbench init --command "<line>"
    --prompt-mode <stdin|arg>` for anything else. Add `--name` for a stable
    report id. Done when `harnessbench.json` exists or `init --print` produced a
    manifest you can pass with `--config`.
 
-4. **Diagnose.** Run `node dist/cli.js doctor`. Done when it prints `Doctor
+4. **Diagnose.** Run `harnessbench doctor`. Done when it prints `Doctor
    passed.` A `warn` about the probe reply is acceptable when the harness
    answered; a `fail` is not. Fix the command, prompt mode, timeout, or
    credentials, then rerun. Do not change task sources to make the doctor pass.
 
-5. **Run.** Use `node dist/cli.js run --reps 3 --verbose` for a real harness.
+5. **Run.** Use `harnessbench run --reps 3 --verbose` for a real harness.
    Start with `--suite memory --reps 1` when checking plumbing. Keep `--seed`
    fixed for comparisons and `--out` inside `reports/`. Done when both the JSON
    and Markdown report paths are printed.
@@ -44,7 +46,7 @@ free and are for validating the benchmark, not for scoring an agent.
 
 Configure the backend inside the harness; the benchmark does not install or
 detect tools. Run the same suite, seed, and reps with two manifests that differ
-only in that configuration, then use `node dist/cli.js compare <without.json>
+only in that configuration, then use `harnessbench compare <without.json>
 <with.json>`. Done when both reports are valid and the delta is reported per
 section. `memory`, `scoping`, `learning`, `continuity`, and `robustness` should
 separate; `efficiency` may improve but has no hard dependency on durable state.
@@ -78,8 +80,8 @@ could reveal the answer. Then run:
 npm run typecheck
 npm run build
 npm run selfcheck
-node dist/cli.js run --config sim-memory --suite <section> --reps 1
-node dist/cli.js run --config sim-nomemory --suite <section> --reps 1
+harnessbench run --config sim-memory --suite <section> --reps 1
+harnessbench run --config sim-nomemory --suite <section> --reps 1
 ```
 
 Done when both controls behave as expected: the positive control scores high
