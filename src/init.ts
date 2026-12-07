@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { ADAPTERS, detectAdapters, getAdapter } from "./harnesses.js";
+import type { HarnessAdapter } from "./harnesses.js";
 import { writeFileEnsuring } from "./util.js";
 import type { HarnessManifest } from "./types.js";
 
@@ -90,6 +91,22 @@ interface Selection {
   command: string[];
   promptMode: "stdin" | "arg";
   name?: string;
+  cleanupCommand?: string[] | undefined;
+  cleanupTimeoutMs?: number | undefined;
+}
+
+function fromAdapter(
+  adapter: HarnessAdapter,
+  promptMode?: string | undefined,
+  name?: string | undefined,
+): Selection {
+  return {
+    command: [...adapter.command],
+    promptMode: promptMode ? parsePromptMode(promptMode) : adapter.promptMode,
+    name: name ?? adapter.id,
+    cleanupCommand: adapter.cleanupCommand ? [...adapter.cleanupCommand] : undefined,
+    cleanupTimeoutMs: adapter.cleanupTimeoutMs,
+  };
 }
 
 async function ask(question: string, fallback: string): Promise<string> {
@@ -123,23 +140,11 @@ async function selectInteractively(): Promise<Selection> {
       return { command: splitCommand(command), promptMode: parsePromptMode(mode) };
     }
     const chosen = detected[index - 1];
-    if (chosen) {
-      return {
-        command: [...chosen.adapter.command],
-        promptMode: chosen.adapter.promptMode,
-        name: chosen.adapter.id,
-      };
-    }
+    if (chosen) return fromAdapter(chosen.adapter);
   }
 
   const byId = detected.find((entry) => entry.adapter.id === answer);
-  if (byId) {
-    return {
-      command: [...byId.adapter.command],
-      promptMode: byId.adapter.promptMode,
-      name: byId.adapter.id,
-    };
-  }
+  if (byId) return fromAdapter(byId.adapter);
   throw new Error(`Unknown selection "${answer}".`);
 }
 
@@ -161,33 +166,21 @@ async function choose(options: InitOptions): Promise<Selection> {
         ).join(", ")}.`,
       );
     }
-    return {
-      command: [...adapter.command],
-      promptMode: options.promptMode ? parsePromptMode(options.promptMode) : adapter.promptMode,
-      name: options.name ?? adapter.id,
-    };
+    return fromAdapter(adapter, options.promptMode, options.name);
   }
 
   const detected = detectAdapters();
   if (detected.length === 1) {
     const entry = detected[0];
     if (!entry) throw new Error("detection returned an empty result");
-    return {
-      command: [...entry.adapter.command],
-      promptMode: options.promptMode ? parsePromptMode(options.promptMode) : entry.adapter.promptMode,
-      name: options.name ?? entry.adapter.id,
-    };
+    return fromAdapter(entry.adapter, options.promptMode, options.name);
   }
 
   if (!process.stdin.isTTY) {
     if (options.yes && detected.length > 0) {
       const entry = detected[0];
       if (!entry) throw new Error("detection returned an empty result");
-      return {
-        command: [...entry.adapter.command],
-        promptMode: options.promptMode ? parsePromptMode(options.promptMode) : entry.adapter.promptMode,
-        name: options.name ?? entry.adapter.id,
-      };
+      return fromAdapter(entry.adapter, options.promptMode, options.name);
     }
     throw new Error(
       detected.length === 0
@@ -213,6 +206,8 @@ export async function initHarness(options: InitOptions): Promise<HarnessManifest
     command: selection.command,
     promptMode: selection.promptMode,
     timeoutMs: parseTimeout(options.timeoutMs),
+    cleanupCommand: selection.cleanupCommand,
+    cleanupTimeoutMs: selection.cleanupTimeoutMs,
   };
 
   if (options.print) {
