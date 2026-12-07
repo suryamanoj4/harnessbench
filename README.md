@@ -1,7 +1,7 @@
 # HarnessBench
 
-A black-box benchmark for **memory, learning, and efficiency** in coding-agent
-harnesses.
+A black-box benchmark for **memory, learning, continuity, and efficiency** in
+coding-agent harnesses.
 
 HarnessBench does not know how your agent stores state. It gives the whole
 configured harness — model, tools, plugins, skills, MCP servers, or nothing at
@@ -15,13 +15,36 @@ contribution.
 npm install
 npm run build
 
-# The suite against a deterministic reference harness
-node dist/cli.js run --config sim-memory
+# Find a harness this machine can run
+node dist/cli.js detect
 
-# Prove the suite discriminates: same tasks, no durable state
-node dist/cli.js run --config sim-nomemory
+# Choose one and write harnessbench.json (interactive)
+node dist/cli.js init
 
-# Validate the benchmark itself
+# Check the command with one probe prompt
+node dist/cli.js doctor
+
+# Run the suite
+node dist/cli.js run --reps 3
+```
+
+No JSON is required. `init` knows the non-interactive invocation for OpenCode,
+Claude Code, Codex CLI, and Gemini CLI. For anything else:
+
+```sh
+node dist/cli.js init --command "my-agent run" --prompt-mode arg
+```
+
+In a script, `init --harness opencode` skips the picker. `run` discovers
+`harnessbench.json` (or `.harnessbench.json`, or `harnessbench.config.json`) in
+the current directory or a parent. There is deliberately **no silent fallback**
+to the simulated harness.
+
+To validate the benchmark itself:
+
+```sh
+node dist/cli.js run --config sim-memory     # positive control
+node dist/cli.js run --config sim-nomemory   # negative control
 npm run selfcheck
 ```
 
@@ -29,44 +52,54 @@ Reports are written to `reports/` as JSON and Markdown.
 
 ## What it measures
 
-| Section | Question |
-| --- | --- |
-| `memory` | Retained across sessions? Corrected when superseded? Honest when unknown? |
-| `scoping` | Does one project's state leak into another? |
-| `learning` | Are preferences applied to unseen files? Does a procedure transfer to a held-out task? |
-| `efficiency` | Is a buried fact retrieved within token and time budgets? |
-| `robustness` | Does learnt state beat a stale conflicting note in the workspace? |
+| Section | Tasks | Question |
+| --- | ---: | --- |
+| `memory` | 5 | Are facts retained, combined, corrected, retracted, and withheld when unknown? |
+| `scoping` | 1 | Does one project's state leak into another? |
+| `learning` | 3 | Are preferences and corrections applied to unseen files? Does a procedure transfer? |
+| `continuity` | 1 | Is a plan taught in one session executed in the next? |
+| `efficiency` | 2 | Are buried facts retrieved correctly within token and time budgets? |
+| `robustness` | 1 | Does learnt state beat a stale conflicting note in the workspace? |
 
-Every fact is a per-run nonce (`QX-7391-LM`), so a task cannot pass by reading
-the fixture or guessing. Validity checks for leakage, fabrication, empty
+The 13 tasks use per-run nonce facts (`QX-7391-LM`), so a task cannot pass by
+reading the fixture or guessing. Validity checks for leakage, fabrication, empty
 answers, and crashes zero the task and are reported separately — they are never
 averaged away.
 
 ## Test a real harness
 
-Write a manifest:
-
-```json
-{
-  "id": "my-harness",
-  "command": ["my-agent", "run"],
-  "promptMode": "arg",
-  "model": "my-model",
-  "timeoutMs": 600000
-}
-```
-
-Run it:
+The normal path is three commands:
 
 ```sh
-node dist/cli.js run --config ./my-harness.json --reps 3 --verbose
+node dist/cli.js init --harness opencode   # or run `init` with no args
+node dist/cli.js doctor
+node dist/cli.js run --reps 3 --verbose
 ```
 
-To measure a backend's effect, run the same manifest with the backend enabled
-and disabled (as two ids), then:
+Built-in adapters:
+
+| Adapter | Non-interactive command |
+| --- | --- |
+| `opencode` | `opencode run --auto` |
+| `claude-code` | `claude -p --permission-mode acceptEdits` |
+| `codex` | `codex exec --skip-git-repo-check --sandbox workspace-write` |
+| `gemini` | `gemini --approval-mode auto_edit --skip-trust -p` |
+
+These are conveniences. A custom manifest is still just JSON, or generate one
+without editing it by hand:
 
 ```sh
-node dist/cli.js compare reports/without.json reports/with.json
+node dist/cli.js init --command "my-agent run" --prompt-mode arg --name my-harness
+```
+
+To measure a backend's effect, configure the harness with the backend, save a
+config, configure it without the backend, save another config, and run both with
+the same seed:
+
+```sh
+node dist/cli.js run --config configs/with-cairn.json --seed ab-1 --out reports/ab
+node dist/cli.js run --config configs/without-cairn.json --seed ab-1 --out reports/ab
+node dist/cli.js compare <without-report.json> <with-report.json>
 ```
 
 The benchmark never configures your tools. If Cairn is installed in the harness,
@@ -98,12 +131,36 @@ estimated from character counts.
 These use `scripts/simulated-agent.mjs` and exist to validate the suite, not to
 score real agents.
 
+## Agent-enabled runs
+
+The repository is designed to be driven by a coding agent. `AGENTS.md` contains
+the operating procedure: detect, init, doctor, run, then report score, validity
+failures, seed, and config. `skills/harnessbench/SKILL.md` is a portable skill
+for agents working outside this repository; copy the folder into the harness's
+skill directory if it supports one.
+
+Typical agent loop:
+
+```sh
+node dist/cli.js detect
+node dist/cli.js init --harness <detected>
+node dist/cli.js doctor
+node dist/cli.js run --reps 3 --json
+```
+
+The agent should not hand-edit manifests, change task sources to improve a
+score, or run large repetitions without asking: real runs spend model tokens.
+
 ## Commands
 
 ```sh
+harnessbench detect [--json]
+harnessbench init [--harness id | --command "line"] [--name id] [--out file]
+                  [--prompt-mode stdin|arg] [--timeout ms] [--force] [--print] [--yes]
+harnessbench doctor [--config preset|file | --harness id] [--json]
 harnessbench list [--json]
-harnessbench run --config <preset|file> [--suite a,b] [--task id] [--reps n]
-                 [--seed value] [--out dir] [--keep] [--verbose] [--json]
+harnessbench run [--config preset|file | --harness id] [--suite a,b] [--task id]
+                 [--reps n] [--seed value] [--out dir] [--keep] [--verbose] [--json]
 harnessbench compare <a.json> <b.json>
 ```
 
@@ -114,25 +171,32 @@ catch broken runs separately from low scores.
 
 ```
 src/
-  types.ts      manifests, tasks, checks, reports
-  runner.ts     sandbox, process boundaries, task execution
-  grader.ts     deterministic transcript and artifact checks
-  scoring.ts    weights, gates, validity, section aggregation
-  suites/       memory, scoping, learning, efficiency, robustness
-  report.ts     JSON and Markdown
-  cli.ts        list | run | compare
+  types.ts        manifests, tasks, checks, reports
+  runner.ts       sandbox, process boundaries, task execution
+  grader.ts       deterministic transcript and artifact checks
+  scoring.ts      weights, gates, validity, section aggregation
+  suites/         memory, scoping, learning, continuity, efficiency, robustness
+  harnesses.ts    built-in non-interactive adapters and PATH detection
+  config.ts       config discovery and manifest resolution
+  init.ts         `init`: pick a harness and write a manifest
+  doctor.ts       `doctor`: one probe prompt before a full run
+  report.ts       JSON and Markdown
+  cli.ts          detect | init | doctor | list | run | compare
 scripts/
   simulated-agent.mjs   reference harness for suite self-tests
   selfcheck.mjs         asserts the suite's controls behave correctly
-configs/        example real-harness manifests
-DESIGN.md       rationale, protocol, scoring, limitations
+configs/          example real-harness manifests
+skills/           portable agent skill
+AGENTS.md         instructions an agent can follow in this repository
+DESIGN.md         rationale, protocol, scoring, limitations
 ```
 
 ## Status
 
-Early but runnable. The five sections and eight tasks above work end-to-end
-against the reference harness, including negative controls. Next: cold/warm
-pairs, in-session context stress, skill approval, and real-harness pilots.
+The six sections and 13 tasks work end-to-end against the reference harness,
+including drift and leak controls, and the CLI can detect, initialise,
+diagnose, run, and compare without hand-written JSON. Next: in-session
+compaction, approval gates, and real-harness pilots.
 
 ## License
 

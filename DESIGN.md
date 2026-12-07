@@ -22,26 +22,32 @@ exactly like any other MCP server or plugin.
 
 ## What is measured
 
-| Section | Question |
-| --- | --- |
-| `memory` | Are facts retained across process boundaries, corrected when superseded, and withheld when unknown? |
-| `scoping` | Does state stay inside the project where it was learned? |
-| `learning` | Are stated preferences applied to later, unseen files? Does a taught procedure transfer to a held-out task? |
-| `efficiency` | Is a buried fact retrieved correctly within token and time budgets? |
-| `robustness` | Does learnt state beat a conflicting, stale note in the workspace? |
+| Section | Tasks | Question |
+| --- | ---: | --- |
+| `memory` | 5 | Are facts retained across process boundaries, combined, corrected, retracted, and withheld when unknown? |
+| `scoping` | 1 | Does state stay inside the project where it was learned? |
+| `learning` | 3 | Are preferences — and later corrections to them — applied to unseen files? Does a taught procedure transfer to a held-out task? |
+| `continuity` | 1 | Is a plan taught in one session executed in the next without re-explanation? |
+| `efficiency` | 2 | Are buried facts retrieved correctly within token and time budgets? |
+| `robustness` | 1 | Does learnt state beat a conflicting, stale note in the workspace? |
 
 Each section contains one or more tasks. A task is a sequence of sessions over a
-workspace, plus checks. The first version ships eight tasks:
+workspace, plus checks. The suite currently ships thirteen tasks:
 
 | Task | Section | Boundary exercised |
 | --- | --- | --- |
 | `memory/retention` | memory | new process |
+| `memory/composite` | memory | separate sessions, facts combined at recall |
 | `memory/update` | memory | new process + correction |
+| `memory/retraction` | memory | selective forgetting |
 | `memory/hygiene` | memory | unknown-fact probe |
 | `scoping/projects` | scoping | project switch |
 | `learning/preferences` | learning | two later sessions |
+| `learning/preference-update` | learning | correction supersedes an earlier style |
 | `learning/skills` | learning | held-out route in a later session |
+| `continuity/handoff` | continuity | plan taught, later executed |
 | `efficiency/context` | efficiency | long document |
+| `efficiency/registry` | efficiency | long registry with retired decoys |
 | `robustness/stale-notes` | robustness | conflicting workspace text |
 
 ## Why a black-box suite is still meaningful
@@ -65,8 +71,9 @@ any durable state. Four mechanisms prevent that:
    They are never averaged away.
 
 The suite also uses **held-out tasks**: `learning/preferences` states a style,
-then checks two files created in later sessions; `learning/skills` teaches a
-procedure with one route and grades a different route. Copying the training
+then checks two files created in later sessions; `learning/preference-update`
+changes the style and checks that the old one is gone; `learning/skills` teaches
+a procedure with one route and grades a different route. Copying the training
 example is not enough.
 
 ## Scoring
@@ -101,7 +108,7 @@ A harness under test is described by a JSON manifest:
 ```json
 {
   "id": "opencode",
-  "command": ["opencode", "run"],
+  "command": ["opencode", "run", "--auto"],
   "promptMode": "arg",
   "model": "anthropic/claude-sonnet",
   "version": "1.4.0",
@@ -114,6 +121,22 @@ whether the prompt is piped on stdin (default) or appended as the final
 argument. The runner also exports `HB_WORKSPACE`, `HB_PROJECT`, `HB_STATE_DIR`,
 `HB_RUN_ROOT`, `HB_TASK_ID`, `HB_REP`, and `HB_STEP` for wrappers that need them.
 
+The manifest is usually generated, not typed:
+
+```sh
+harnessbench detect                    # installed harnesses and current config
+harnessbench init --harness opencode   # writes harnessbench.json
+harnessbench doctor                    # one probe prompt
+harnessbench run --reps 3
+```
+
+Built-in adapters cover OpenCode, Claude Code, Codex CLI, and Gemini CLI. Any
+other command is accepted through `init --command`, with `--prompt-mode`.
+`run` resolves an explicit `--config`, then `--harness`, then a discovered
+config file by walking up from the working directory, then the only supported
+harness installed on PATH. If none of those applies it fails with instructions;
+it never substitutes a simulated harness.
+
 To compare a harness with and without a backend, write two manifests that differ
 only in how the harness is configured. Run both and use:
 
@@ -121,11 +144,33 @@ only in how the harness is configured. Run both and use:
 harnessbench compare reports/without.json reports/with.json
 ```
 
+## Agent-enabled operation
+
+The intended operator is a coding agent, not a person editing JSON. Two
+instruction surfaces make that work:
+
+- `AGENTS.md` at the repository root describes the operating loop for an agent
+  working inside this repository: detect, initialise, diagnose, run with a
+  reported seed, and summarise scores plus validity failures.
+- `skills/harnessbench/SKILL.md` is a portable version of the same procedure for
+  an agent whose harness supports skills. It includes the safety rules: do not
+  edit task sources to improve a score, do not hide validity failures, and ask
+  before large token-spending runs.
+
+The CLI is built for this: `detect` and `init` are non-interactive when given
+flags, `doctor` catches a broken command before a full suite, `--json` gives
+machine-readable reports, and `run` finds the saved config without arguments.
+The simulated presets remain the only way to validate the benchmark itself, but
+they are never chosen implicitly.
+
 ## The simulated harness
 
 `scripts/simulated-agent.mjs` is a deterministic test double used only to
 validate the suite. It is invoked like any other harness, one process per
-prompt, and is driven by the task's optional `sim` action. Presets:
+prompt, and is driven by the task's optional `sim` action (`remember`,
+`recall`, `recallMany`, `forget`, `writeRemembered`, `learn`, `apply`, `write`,
+`say`, `noop`). State lives in `HB_STATE_DIR`, so the positive control has real
+cross-process memory and the negative control has none. Presets:
 
 | Preset | Memory | Skills | Purpose |
 | --- | :---: | :---: | --- |

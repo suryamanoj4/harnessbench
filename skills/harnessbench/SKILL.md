@@ -1,0 +1,73 @@
+---
+name: harnessbench
+description: Use when configuring or running HarnessBench, benchmarking a coding-agent harness, comparing harness configurations (with and without a memory backend), diagnosing a harness command, or interpreting HarnessBench scores and validity failures.
+---
+
+# HarnessBench
+
+HarnessBench is a black-box benchmark for coding-agent harnesses. It measures
+memory, scoping, learning, continuity, efficiency, and robustness across real
+process boundaries. It never inspects the harness's internals.
+
+Use the `harnessbench` executable when it is on PATH. In a HarnessBench checkout,
+substitute `node dist/cli.js` and run `npm install && npm run build` first.
+
+## Run sequence
+
+1. **Detect.** `harnessbench detect` lists installed adapters (OpenCode, Claude
+   Code, Codex CLI, Gemini CLI) and the discovered config. Done when you know
+   which harness to run.
+
+2. **Initialise.** `harnessbench init --harness <id>` writes `harnessbench.json`.
+   For an unsupported harness use `harnessbench init --command "<line>"
+   --prompt-mode <stdin|arg> --name <id>`. `--print` emits the manifest instead
+   of writing it; `--yes` picks the first detected adapter non-interactively.
+   Done when a config exists.
+
+3. **Diagnose.** `harnessbench doctor` resolves the executable, prints its
+   version, and runs one `READY` probe. A warning means the harness answered;
+   a failure means the command, prompt mode, timeout, or credentials need work.
+   Done when the doctor passes before any full suite is attempted.
+
+4. **Run.** `harnessbench run --reps 3 --verbose`. Add `--suite memory` or
+   `--task memory/retention` for a cheap first check. Keep `--seed` fixed for
+   comparisons and write to `--out reports/`. Done when JSON and Markdown report
+   paths are printed.
+
+5. **Report.** Include overall score, section scores, validity failures and
+   errored tasks, seed, reps, harness id, config path, and token usage. An
+   invalid task is invalid, not a low score.
+
+## Scoring
+
+- Task score = weighted mean of ordinary checks.
+- A failed `validity` or `gate` check sets the task to zero; the section still
+  counts it, and the run exits non-zero.
+- Section score = mean of its task scores; overall = mean of section scores.
+- Every run injects per-run nonce facts such as `QX-7391-LM`. A task cannot pass
+  by reading the fixture or guessing.
+
+## Comparing configurations
+
+Configure the backend inside the harness. The benchmark does not install tools.
+Create two manifests that differ only in that configuration, then run both with
+the same seed and reps:
+
+```sh
+harnessbench run --config without.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench run --config with.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench compare reports/ab/<without>.json reports/ab/<with>.json
+```
+
+Report the per-section delta. Memory, scoping, learning, continuity, and
+robustness should separate; efficiency may improve but has no hard dependency on
+durable state.
+
+## Guardrails
+
+- Ask before large runs; real harnesses spend model tokens.
+- Use simulated presets (`sim-memory`, `sim-nomemory`, `sim-noskill`,
+  `sim-leaky`) only to validate the benchmark, and only with `--config`.
+- Keep validity failures and crashes visible in the summary.
+- Keep task sources and fixtures unchanged while measuring a harness.
+- Keep comparisons paired: same seed, same reps, one configuration difference.
