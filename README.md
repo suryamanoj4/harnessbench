@@ -23,12 +23,12 @@ npx @cairn-dev/harnessbench detect
 ```
 
 The package ships the built CLI, the suite, and the simulated control harness;
-no TypeScript build is needed after installation. If the registry package is not
-available yet, install the tarball:
+no TypeScript build is needed after installation. To install a locally built
+tarball instead:
 
 ```sh
 npm pack
-npm install -g ./cairn-dev-harnessbench-0.2.1.tgz
+npm install -g ./cairn-dev-harnessbench-0.3.0.tgz
 ```
 
 For development from a checkout:
