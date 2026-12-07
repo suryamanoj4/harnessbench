@@ -1,6 +1,6 @@
 {
   "name": "@cairn-dev/harnessbench",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A black-box benchmark for memory, learning, continuity, and efficiency in coding-agent harnesses.",
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "harnessbench": "./dist/cli.js"
+    "harnessbench": "dist/cli.js"
   },
   "files": [
     "dist/",

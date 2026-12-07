@@ -28,7 +28,7 @@ available yet, install the tarball:
 
 ```sh
 npm pack
-npm install -g ./cairn-dev-harnessbench-0.2.0.tgz
+npm install -g ./cairn-dev-harnessbench-0.2.1.tgz
 ```
 
 For development from a checkout:
