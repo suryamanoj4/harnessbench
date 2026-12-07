@@ -1,0 +1,22 @@
+{
+  "name": "harnessbench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A neutral benchmark for persistent memory and skill learning in coding-agent harnesses.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "harnessbench": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}
