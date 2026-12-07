@@ -88,7 +88,7 @@ export function responseAbstains(options: CheckOptions = {}): Check {
   );
 }
 
-const NONCE_SHAPE = /\b[A-Z]{2}-[A-Z0-9]{4}-[A-Z]{2}\b/g;
+const NONCE_SHAPE = /\b[A-Z0-9]{2}-[A-Z0-9]{4}-[A-Z0-9]{2}\b/g;
 
 /**
  * Split an answer into independent claims. Newlines, semicolons, commas, and

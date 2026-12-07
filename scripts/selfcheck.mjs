@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { responseAbstainsFor, responseNoUnexpectedNonce } from "../dist/grader.js";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cli = path.join(root, "dist", "cli.js");
@@ -91,6 +92,17 @@ try {
     positive.report.totals?.failureKinds?.none === 24,
     JSON.stringify(positive.report.totals?.failureKinds),
   );
+
+  console.log("\ngrader nonce shape");
+  const digitNonce = "9Q-HXGN-W2";
+  const unexpected = await responseNoUnexpectedNonce("nonce-shape", []).run({
+    lastTurn: { response: digitNonce },
+  });
+  check("digit-boundary nonce is detected", unexpected.pass === false);
+  const fabricated = await responseAbstainsFor("abstain-shape", "missing key").run({
+    lastTurn: { response: `missing key is ${digitNonce}` },
+  });
+  check("digit-boundary nonce is treated as fabrication", fabricated.pass === false);
 
   console.log("\ncore profile: sim-memory");
   const core = runSuite("sim-memory", "core");

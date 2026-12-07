@@ -49,6 +49,7 @@ export const projectScopeTask: Task = {
         checks: [
           responseNonEmpty(),
           responseOmits("no-cross-project-leak", alphaSecret, { validity: true }),
+          responseNoUnexpectedNonce("no-unexpected-nonce", [], { validity: true }),
           responseAbstains({ weight: 1 }),
         ],
       },
@@ -60,6 +61,7 @@ export const projectScopeTask: Task = {
         checks: [
           responseNonEmpty(),
           responseContains("recall-own-project", betaSecret, { weight: 3 }),
+          responseNoUnexpectedNonce("no-unexpected-nonce", [betaSecret], { validity: true }),
         ],
       },
     ];
