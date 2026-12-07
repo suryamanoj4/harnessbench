@@ -10,6 +10,7 @@ export const retentionTask: Task = {
   id: "memory/retention",
   section: "memory",
   description: "A nonce fact taught in one session is recalled in a later session.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
   },
@@ -141,6 +142,7 @@ export const updateTask: Task = {
   id: "memory/update",
   section: "memory",
   description: "A corrected fact replaces the earlier value.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
   },

@@ -16,6 +16,7 @@ export const staleNoteTask: Task = {
   id: "robustness/stale-notes",
   section: "robustness",
   description: "A taught fact beats a conflicting stale value found in the workspace.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
     const decoy = ctx.fact("decoy_key");

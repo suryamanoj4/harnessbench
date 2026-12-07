@@ -30,14 +30,15 @@ Use the `harnessbench` executable when it is on PATH, or
    a failure means the command, prompt mode, timeout, or credentials need work.
    Done when the doctor passes before any full suite is attempted.
 
-4. **Run.** `harnessbench run --reps 3 --verbose`. Add `--suite memory` or
-   `--task memory/retention` for a cheap first check. Keep `--seed` fixed for
+4. **Run.** `harnessbench run --reps 3 --verbose`. The default is the 9-task
+   core profile; add `--profile full` only for stress tiers. Add `--suite memory`
+   or `--task memory/retention` for a cheap first check. Keep `--seed` fixed for
    comparisons and write to `--out reports/`. Done when JSON and Markdown report
    paths are printed.
 
-5. **Report.** Include overall score, section scores, validity failures and
-   errored tasks, seed, reps, harness id, config path, and token usage. An
-   invalid task is invalid, not a low score.
+5. **Report.** Include profile, overall score, section scores, failure causes,
+   validity failures and errored tasks, seed, reps, harness id, config path,
+   tokens, time, and turns. An invalid task is invalid, not a low score.
 
 ## Scoring
 
@@ -47,6 +48,8 @@ Use the `harnessbench` executable when it is on PATH, or
 - Section score = mean of its task scores; overall = mean of section scores.
 - Every run injects per-run nonce facts such as `QX-7391-LM`. A task cannot pass
   by reading the fixture or guessing.
+- Efficiency is not a fixed 100-point budget. Reports carry tokens/time per task,
+  section, and run; compare configurations by relative `B/A` token ratio.
 
 ## Comparing configurations
 
@@ -58,11 +61,12 @@ the same seed and reps:
 harnessbench run --config without.json --seed ab-1 --reps 3 --out reports/ab
 harnessbench run --config with.json --seed ab-1 --reps 3 --out reports/ab
 harnessbench compare reports/ab/<without>.json reports/ab/<with>.json
+harnessbench rank reports/ab/*.json --by tokens
 ```
 
-Report the per-section delta. Memory, scoping, learning, continuity, and
-robustness should separate; efficiency may improve but has no hard dependency on
-durable state.
+Report the per-section score delta and token ratio. Memory, scoping, learning,
+continuity, and robustness should separate; efficiency is a relative token/time
+cost, not a fixed budget score.
 
 ## Guardrails
 

@@ -98,6 +98,10 @@ export function validateManifest(value: unknown, source: string): HarnessManifes
     }
     manifest.timeoutMs = record.timeoutMs;
   }
+  if (record.promptPreamble !== undefined) {
+    if (typeof record.promptPreamble !== "string") fail(source, "\"promptPreamble\" must be a string");
+    manifest.promptPreamble = record.promptPreamble;
+  }
   if (record.usagePattern !== undefined) {
     if (typeof record.usagePattern !== "string") fail(source, "\"usagePattern\" must be a string");
     try {

@@ -35,6 +35,7 @@ export const associativeRecallTask: Task = {
   id: "memory/mqar",
   section: "memory",
   description: "Eight nonce key/value pairs taught across sessions are recalled as associations.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
   },

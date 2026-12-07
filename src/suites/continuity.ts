@@ -12,6 +12,7 @@ export const planHandoffTask: Task = {
   id: "continuity/handoff",
   section: "continuity",
   description: "A release plan taught in one session is executed in a later session.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
     await ctx.write("legacy/old.js", "export const legacy = 'do-not-touch';\n");

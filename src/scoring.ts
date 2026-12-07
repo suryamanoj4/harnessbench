@@ -1,4 +1,12 @@
-import type { Check, CheckOutcome, CheckResult, SectionScore, TaskRunResult } from "./types.js";
+import type {
+  Check,
+  CheckOutcome,
+  CheckResult,
+  FailureKind,
+  SectionScore,
+  TaskRunResult,
+  UsageTotals,
+} from "./types.js";
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -39,6 +47,24 @@ export function scoreTask(outcomes: readonly CheckOutcome[]): TaskScore {
   };
 }
 
+export function usageTotals(results: readonly TaskRunResult[]): UsageTotals {
+  return {
+    tokens: results.reduce((total, row) => total + row.usage.total, 0),
+    durationMs: results.reduce((total, row) => total + row.durationMs, 0),
+    estimated: results.some((row) => row.usage.estimated),
+  };
+}
+
+export function failureKind(
+  result: Pick<TaskRunResult, "status" | "validity" | "checks" | "score">,
+): FailureKind {
+  if (result.status === "error") return "run-error";
+  if (!result.validity) return "validity";
+  if (result.checks.some((check) => check.gate && !check.pass)) return "gate";
+  if (result.score < 1) return "partial";
+  return "none";
+}
+
 export function summarizeSections(results: readonly TaskRunResult[]): SectionScore[] {
   const sections = [...new Set(results.map((result) => result.section))];
   return sections.map((section) => {
@@ -56,6 +82,7 @@ export function summarizeSections(results: readonly TaskRunResult[]): SectionSco
         0,
       ),
       validityFailures: rows.filter((row) => !row.validity).length,
+      usage: usageTotals(rows),
     };
   });
 }

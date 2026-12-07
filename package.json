@@ -1,6 +1,6 @@
 {
   "name": "@cairn-dev/harnessbench",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A black-box benchmark for memory, learning, continuity, and efficiency in coding-agent harnesses.",
   "license": "MIT",
   "type": "module",
@@ -52,6 +52,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node dist/cli.js",
     "bench": "npm run build && node dist/cli.js run --config sim-memory --verbose",
+    "bench:full": "npm run build && node dist/cli.js run --config sim-memory --profile full --verbose",
     "bench:nomemory": "npm run build && node dist/cli.js run --config sim-nomemory --verbose",
     "selfcheck": "npm run build && node scripts/selfcheck.mjs",
     "prepack": "npm run build",

@@ -28,10 +28,10 @@ harnessbench run --config configs/opencode-with-cairn.json --seed ab-1 --reps 3 
 harnessbench compare reports/ab/<without-report>.json reports/ab/<with-report>.json
 ```
 
-Use the same `--seed` and `--reps` for both sides. A backend with real durable
-state should separate `memory`, `scoping`, `learning`, `continuity`, and
-`robustness`; `efficiency` can improve too, but it has no hard dependency on
-durable state.
+Use the same profile, `--seed`, and `--reps` for both sides. A backend with real
+durable state should separate `memory`, `scoping`, `learning`, `continuity`, and
+`robustness`; efficiency is reported as relative token/time cost, not a fixed
+budget score.
 
 If the harness takes its configuration from the environment rather than a file,
 add it to `env` in both manifests — for example, one enabling the backend and one

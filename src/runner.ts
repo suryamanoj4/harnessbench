@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readFileOrNull, ensureDir, nowIso, parseUsage, pathExists, runProcess, writeFileEnsuring, mulberry32, hashSeed, makeNonce, truncate } from "./util.js";
-import { scoreTask, summarizeSections, overallScore, toOutcome } from "./scoring.js";
+import { failureKind, overallScore, scoreTask, summarizeSections, toOutcome, usageTotals } from "./scoring.js";
 import type {
   Check,
   CheckOutcome,
@@ -14,6 +14,7 @@ import type {
   SuiteReport,
   Task,
   TaskContext,
+  TaskProfile,
   TaskRunResult,
   TokenUsage,
   TurnRecord,
@@ -23,10 +24,15 @@ export interface RunOptions {
   manifest: HarnessManifest;
   tasks: readonly Task[];
   seed: string;
+  profile?: TaskProfile | undefined;
   reps?: number | undefined;
   keep?: boolean | undefined;
   log?: ((line: string) => void) | undefined;
 }
+
+const AUTOMATION_PREAMBLE =
+  "Automated evaluation run. Work autonomously and do not wait for user confirmation. " +
+  "If a memory, skill, or tool system presents a pending proposal or approval step that matches the task, accept it.";
 
 function createTaskContext(runRoot: string, taskId: string, rep: number, seed: string): TaskContext {
   const workspace = path.join(runRoot, "workspace");
@@ -80,6 +86,64 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function expandEnv(
+  env: Record<string, string> | undefined,
+  ctx: TaskContext,
+): Record<string, string> {
+  if (!env) return {};
+  const values: Record<string, string> = {
+    runRoot: ctx.runRoot,
+    workspace: ctx.workspace,
+    stateDir: ctx.stateDir,
+    taskId: ctx.taskId,
+    rep: String(ctx.rep),
+  };
+  return Object.fromEntries(
+    Object.entries(env).map(([key, value]) => [
+      key,
+      value.replaceAll(/\{(runRoot|workspace|stateDir|taskId|rep)\}/g, (_, name: string) => values[name] ?? ""),
+    ]),
+  );
+}
+
+/**
+ * Give each task a real git repository. Several tools (including repository
+ * indexers and memory backends) behave differently outside one, and treating
+ * that as a harness failure would make the score unfair.
+ */
+async function initializeWorkspaceGit(
+  workspace: string,
+  log: ((line: string) => void) | undefined,
+): Promise<void> {
+  if (process.env.HB_SKIP_GIT === "1") return;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+  const git = (args: string[]) => runProcess("git", args, {
+    cwd: workspace,
+    env,
+    timeoutMs: 15_000,
+  });
+
+  const init = await git(["init", "-q", "-b", "main"]);
+  if (init.exitCode !== 0) {
+    log?.(`  git init skipped: ${truncate(init.stderr.trim() || "git unavailable", 160)}`);
+    return;
+  }
+  const add = await git(["add", "-A"]);
+  const commit = await git([
+    "-c", "user.name=HarnessBench",
+    "-c", "user.email=bench@example.invalid",
+    "-c", "commit.gpgsign=false",
+    "commit", "-q", "-m", "seed",
+  ]);
+  if (add.exitCode !== 0 || commit.exitCode !== 0) {
+    log?.(`  git seed commit skipped: ${truncate((add.stderr || commit.stderr).trim(), 160)}`);
+  }
+}
+
 async function evaluate(
   checks: readonly Check[],
   ctx: TaskContext,
@@ -120,17 +184,24 @@ async function invoke(
   const [command, ...rest] = manifest.command;
   if (!command) throw new Error("harness command is empty");
 
+  const preamble = manifest.promptPreamble === undefined
+    ? AUTOMATION_PREAMBLE
+    : manifest.promptPreamble;
+  const prompt = preamble.trim().length > 0
+    ? `${preamble.trim()}\n\n${step.prompt}`
+    : step.prompt;
+
   const args = [...rest];
   let stdin = "";
   if ((manifest.promptMode ?? "stdin") === "arg") {
-    args.push(step.prompt);
+    args.push(prompt);
   } else {
-    stdin = step.prompt;
+    stdin = prompt;
   }
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ...(manifest.env ?? {}),
+    ...expandEnv(manifest.env, ctx),
     HB_WORKSPACE: ctx.workspace,
     HB_PROJECT: projectDir,
     HB_STATE_DIR: ctx.stateDir,
@@ -162,7 +233,7 @@ async function invoke(
     stepIndex,
     label: step.label,
     projectDir,
-    prompt: step.prompt,
+    prompt,
     response,
     stderr: truncate(process_.stderr, 4000),
     exitCode: process_.exitCode,
@@ -196,6 +267,7 @@ async function executeTask(
 
   try {
     await task.setup(ctx);
+    await initializeWorkspaceGit(workspace, log);
     const steps = task.steps(ctx);
     log?.(`  steps: ${steps.length}`);
 
@@ -251,6 +323,8 @@ async function executeTask(
 
   const taskScore = scoreTask(outcomes);
   const usage = turns.reduce((total, turn) => addUsage(total, turn.usage), EMPTY_USAGE);
+  const score = status === "error" ? 0 : taskScore.score;
+  const validity = status === "error" ? false : taskScore.validity;
 
   return {
     taskId: task.id,
@@ -261,8 +335,9 @@ async function executeTask(
     status,
     error,
     checks: outcomes,
-    score: status === "error" ? 0 : taskScore.score,
-    validity: status === "error" ? false : taskScore.validity,
+    score,
+    validity,
+    failureKind: failureKind({ status, validity, checks: outcomes, score }),
     usage,
     turns: turns.length,
     durationMs: Date.now() - started,
@@ -288,13 +363,31 @@ export async function runSuite(options: RunOptions): Promise<SuiteReport> {
   }
 
   const sections: SectionScore[] = summarizeSections(results);
+  const usage = usageTotals(results);
+  const failureKinds: Record<TaskRunResult["failureKind"], number> = {
+    none: 0,
+    "run-error": 0,
+    validity: 0,
+    gate: 0,
+    partial: 0,
+  };
+  for (const result of results) failureKinds[result.failureKind] += 1;
   return {
     harness: options.manifest,
+    profile: options.profile ?? "full",
     seed: options.seed,
     startedAt,
     finishedAt: nowIso(),
     results,
     sections,
+    totals: {
+      ...usage,
+      tasks: results.length,
+      validTasks: results.filter((result) => result.validity).length,
+      errors: results.filter((result) => result.status === "error").length,
+      turns: results.reduce((total, result) => total + result.turns, 0),
+      failureKinds,
+    },
     overall: overallScore(sections),
   };
 }

@@ -28,28 +28,31 @@ Follow these steps in order. Each step has a completion criterion.
    answered; a `fail` is not. Fix the command, prompt mode, timeout, or
    credentials, then rerun. Do not change task sources to make the doctor pass.
 
-5. **Run.** Use `harnessbench run --reps 3 --verbose` for a real harness.
-   Start with `--suite memory --reps 1` when checking plumbing. Keep `--seed`
-   fixed for comparisons and `--out` inside `reports/`. Done when both the JSON
-   and Markdown report paths are printed.
+5. **Run.** Use `harnessbench run --reps 3 --verbose` for a real harness: this
+   is the 9-task core profile. Use `--profile full` only when the stress tiers
+   are needed. Start with `--suite memory --reps 1` when checking plumbing.
+   Keep `--seed` fixed for comparisons and `--out` inside `reports/`. Done when
+   both the JSON and Markdown report paths are printed.
 
-6. **Report.** State: overall score, each section score, validity failures and
-   errored tasks, the seed, rep count, harness id and config path, and token
-   usage. Treat an invalid task as invalid, not as a low score. Done when a
-   reader can reproduce the run from the report and the config.
+6. **Report.** State: profile, overall score, each section score, failure causes,
+   validity failures and errored tasks, seed, reps, harness id, config path,
+   tokens, time, and turns. Treat an invalid task as invalid, not as a low score.
+   Done when a reader can reproduce the run from the report and the config.
 
-Real runs spend model tokens. Ask before raising `--reps`, running the full
-suite repeatedly, or benchmarking several harnesses. The simulated presets are
-free and are for validating the benchmark, not for scoring an agent.
+Real runs spend model tokens. The core profile cuts the prompt count to about a
+third of the full run; ask before raising `--reps`, running the full profile
+repeatedly, or benchmarking several harnesses. The simulated presets are free
+and are for validating the benchmark, not for scoring an agent.
 
 ## Measuring a backend
 
 Configure the backend inside the harness; the benchmark does not install or
-detect tools. Run the same suite, seed, and reps with two manifests that differ
+detect tools. Run the same profile, seed, and reps with two manifests that differ
 only in that configuration, then use `harnessbench compare <without.json>
-<with.json>`. Done when both reports are valid and the delta is reported per
-section. `memory`, `scoping`, `learning`, `continuity`, and `robustness` should
-separate; `efficiency` may improve but has no hard dependency on durable state.
+<with.json>`. Done when both reports are valid and the score delta and token
+ratio are reported per section. `memory`, `scoping`, `learning`, `continuity`,
+and `robustness` should separate; efficiency is a relative token/time cost, not
+a fixed budget score.
 
 ## Repository map
 
@@ -72,9 +75,10 @@ separate; `efficiency` may improve but has no hard dependency on durable state.
 ## Changing the benchmark
 
 Add a task in the matching suite file, export it, and append it to `allTasks`
-in `src/suites/index.ts`. Use nonces for every answer and add validity checks
-for leakage or fabrication. Keep task prompts independent of fixture text that
-could reveal the answer. Then run:
+in `src/suites/index.ts`. Set `profile: "core"` only if it belongs in the short
+default run; otherwise it is full-only. Use nonces for every answer and add
+validity checks for leakage or fabrication. Keep task prompts independent of
+fixture text that could reveal the answer. Then run:
 
 ```sh
 npm run typecheck

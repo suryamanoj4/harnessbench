@@ -30,10 +30,10 @@ function check(name, condition, detail = "") {
   }
 }
 
-function runSuite(config) {
+function runSuite(config, profile = "full") {
   const result = spawnSync(
     process.execPath,
-    [cli, "run", "--config", config, "--seed", SEED, "--out", out, "--json"],
+    [cli, "run", "--config", config, "--profile", profile, "--seed", SEED, "--out", out, "--json"],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   if (result.error) throw result.error;
@@ -85,6 +85,20 @@ try {
       .join(", "),
   );
   check("MQAR capacity task scores 100", taskScore(positive.report, "memory/capacity") >= 0.999);
+  check("full report totals are present", positive.report.totals?.tasks === 24);
+  check(
+    "failure attribution is present",
+    positive.report.totals?.failureKinds?.none === 24,
+    JSON.stringify(positive.report.totals?.failureKinds),
+  );
+
+  console.log("\ncore profile: sim-memory");
+  const core = runSuite("sim-memory", "core");
+  check("exit status 0", core.status === 0, `got ${core.status}`);
+  check("core has 9 tasks", core.report.totals?.tasks === 9, `${core.report.totals?.tasks}`);
+  check("core has 23 turns", core.report.totals?.turns === 23, `${core.report.totals?.turns}`);
+  check("core is marked in the report", core.report.profile === "core");
+  check("every core task scores 100", core.report.results.every((result) => result.score >= 0.999));
 
   console.log("\nnegative control: sim-nomemory");
   const negative = runSuite("sim-nomemory");
@@ -115,6 +129,7 @@ try {
       (result) => result.taskId === "scoping/matrix" && result.status === "ok" && !result.validity,
     ),
   );
+  check("leaks are attributed as validity failures", (leaky.report.totals?.failureKinds?.validity ?? 0) >= 1);
 
   console.log("\ndeterminism: sim-memory repeated");
   const repeated = runSuite("sim-memory");

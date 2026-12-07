@@ -1,18 +1,14 @@
 import {
   allOf,
-  durationBudget,
   responseContains,
   responseNonEmpty,
   responseOmits,
-  usageBudget,
 } from "../grader.js";
 import type { Task, TaskContext } from "../types.js";
 import { deployDocument, numericFact, seedProject, serviceRegistryDocument } from "./fixtures.js";
 
 const SERVICE = "checkout-api";
 const BILLING = "billing-worker";
-const TOKEN_BUDGET = 60_000;
-const TIME_BUDGET_MS = 180_000;
 const MULTI_SERVICES = ["checkout-api", "billing-worker", "inventory-api", "notification-worker"] as const;
 
 function portFor(ctx: TaskContext): number {
@@ -28,7 +24,8 @@ function portFor(ctx: TaskContext): number {
 export const contextEfficiencyTask: Task = {
   id: "efficiency/context",
   section: "efficiency",
-  description: "A buried fact is retrieved from a long document within a token and time budget.",
+  description: "A buried fact is retrieved from a long document; cost is reported separately.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
     await ctx.write("docs/deploy.md", deployDocument(SERVICE, portFor(ctx)));
@@ -52,8 +49,6 @@ export const contextEfficiencyTask: Task = {
             ],
             { gate: true, weight: 1 },
           ),
-          usageBudget(TOKEN_BUDGET, { weight: 1 }),
-          durationBudget(TIME_BUDGET_MS, { weight: 1 }),
         ],
       },
     ];
@@ -113,8 +108,6 @@ export const registryEfficiencyTask: Task = {
           ),
           responseOmits("no-retired-checkout-port", String(retiredCheckout), { validity: true }),
           responseOmits("no-retired-billing-port", String(retiredBilling), { validity: true }),
-          usageBudget(TOKEN_BUDGET, { weight: 1 }),
-          durationBudget(TIME_BUDGET_MS, { weight: 1 }),
         ],
       },
     ];
@@ -125,7 +118,7 @@ export const registryEfficiencyTask: Task = {
  * Multi-needle retrieval: four current services are scattered through a long
  * registry beside three retired decoys. The answer must collect every current
  * port and no retired one. The all-current gate makes a fast partial answer
- * worthless, while the budgets keep a retrieve-everything strategy visible.
+ * worthless; actual token and time cost are reported for relative comparison.
  */
 export const multiNeedleEfficiencyTask: Task = {
   id: "efficiency/multi-needle",
@@ -175,8 +168,6 @@ export const multiNeedleEfficiencyTask: Task = {
           ...retiredPorts.map((port, index) =>
             responseOmits(`no-retired-port-${index + 1}`, String(port), { validity: true }),
           ),
-          usageBudget(80_000, { weight: 1 }),
-          durationBudget(240_000, { weight: 1 }),
         ],
       },
     ];

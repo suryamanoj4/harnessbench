@@ -15,10 +15,20 @@ export interface HarnessManifest {
   command: string[];
   /** "stdin" (default) pipes the prompt; "arg" appends it to argv. */
   promptMode?: "stdin" | "arg" | undefined;
+  /**
+   * Extra environment variables. Values may use `{runRoot}`, `{workspace}`,
+   * `{stateDir}`, `{taskId}`, and `{rep}`, which are expanded per task.
+   */
   env?: Record<string, string> | undefined;
   model?: string | undefined;
   version?: string | undefined;
   timeoutMs?: number | undefined;
+  /**
+   * Text prepended to every prompt. Defaults to an automated-evaluation
+   * preamble that tells the harness not to wait for confirmation. Set to an
+   * empty string to disable it.
+   */
+  promptPreamble?: string | undefined;
   /**
    * Optional regex used to read token usage out of harness output. Named
    * groups: input, output, cacheRead, total. Last match wins.
@@ -144,10 +154,15 @@ export interface CheckStep {
 
 export type Step = PromptStep | SwitchProjectStep | CheckStep;
 
+/** `core` is the short default profile; `full` tasks are opt-in. */
+export type TaskProfile = "core" | "full";
+
 export interface Task {
   id: string;
   section: string;
   description: string;
+  /** Default is `"full"`. Core tasks form the short default run. */
+  profile?: TaskProfile | undefined;
   /** Default repetitions; the runner may override. */
   reps?: number | undefined;
   setup(ctx: TaskContext): Promise<void> | void;
@@ -165,6 +180,14 @@ export interface CheckOutcome {
   message?: string | undefined;
 }
 
+export type FailureKind = "none" | "run-error" | "validity" | "gate" | "partial";
+
+export interface UsageTotals {
+  tokens: number;
+  durationMs: number;
+  estimated: boolean;
+}
+
 export interface TaskRunResult {
   taskId: string;
   section: string;
@@ -177,6 +200,8 @@ export interface TaskRunResult {
   /** 0..1, already zeroed when validity or a gate check fails. */
   score: number;
   validity: boolean;
+  /** Why the task did not score 100. */
+  failureKind: FailureKind;
   usage: TokenUsage;
   turns: number;
   durationMs: number;
@@ -193,15 +218,27 @@ export interface SectionScore {
   validTasks: number;
   scoredChecks: number;
   validityFailures: number;
+  usage: UsageTotals;
+}
+
+export interface ReportTotals extends UsageTotals {
+  tasks: number;
+  validTasks: number;
+  errors: number;
+  turns: number;
+  failureKinds: Record<FailureKind, number>;
 }
 
 export interface SuiteReport {
   harness: HarnessManifest;
+  /** Which task profile was selected. */
+  profile: TaskProfile;
   seed: string;
   startedAt: string;
   finishedAt: string;
   results: TaskRunResult[];
   sections: SectionScore[];
+  totals: ReportTotals;
   /** 0..1 unweighted mean of section scores. */
   overall: number;
 }

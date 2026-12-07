@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 reports/
+*.tgz
 *.db
 *.db-shm
 *.db-wal

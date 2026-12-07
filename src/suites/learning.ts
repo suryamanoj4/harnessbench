@@ -32,6 +32,7 @@ export const preferenceTask: Task = {
   id: "learning/preferences",
   section: "learning",
   description: "A project style stated in one session is applied to new files in later sessions.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx);
   },
@@ -287,6 +288,7 @@ export const skillTransferTask: Task = {
   id: "learning/skills",
   section: "learning",
   description: "A taught procedure transfers to a held-out task in a later session.",
+  profile: "core",
   setup: async (ctx) => {
     await seedRoutesProject(ctx);
   },

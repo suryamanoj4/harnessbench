@@ -11,7 +11,7 @@ import { formatMarkdown, redactReport } from "./report.js";
 import { runSuite } from "./runner.js";
 import { allTasks, filterTasks, listSections } from "./suites/index.js";
 import { nowIso, writeFileEnsuring } from "./util.js";
-import type { SuiteReport } from "./types.js";
+import type { SuiteReport, TaskProfile, TaskRunResult } from "./types.js";
 
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json") as { version?: string };
@@ -28,11 +28,13 @@ Usage:
   harnessbench list [--json]
   harnessbench run [options]
   harnessbench compare <report-a.json> <report-b.json>
+  harnessbench rank <report.json...> [--by score|tokens]
 
 Getting started:
   harnessbench init                  choose an installed harness and write harnessbench.json
   harnessbench doctor                check the command and run one probe prompt
-  harnessbench run --reps 3          run the whole suite
+  harnessbench run --reps 3          run the core suite (9 tasks)
+  harnessbench run --profile full    run all 24 tasks
 
 Init options:
   --harness <id>           built-in harness (${ADAPTERS.map((adapter) => adapter.id).join(", ")})
@@ -49,6 +51,8 @@ Run options:
   --config <preset|file>   preset (${Object.keys(PRESETS).join(", ")}) or manifest JSON
                            (default: discovered config, then the only detected harness)
   --harness <id>           use a built-in harness without a config file
+  --profile <core|full>    task set (default: core; explicit --suite/--task defaults to full)
+  --all                    shorthand for --profile full
   --suite <a,b>            only these sections
   --task <a,b>             only these task ids
   --reps <n>               repetitions per task
@@ -68,7 +72,7 @@ What is measured:
   scoping      no leakage between projects
   learning     preference adoption, corrected preferences, procedure transfer
   continuity   plans taught in one session are executed in a later session
-  efficiency   retrieval correctness within token and time budgets
+  efficiency   retrieval correctness; tokens and time are reported as cost, not a 0-100 score
   robustness   taught facts beat stale workspace notes
 
 Every run uses unguessable nonce facts, so a task cannot pass by reading the
@@ -116,16 +120,23 @@ function pct(value: number): string {
 function listCommand(flags: Flags): void {
   if (flags.get("json") === true) {
     console.log(JSON.stringify(
-      allTasks.map((task) => ({ id: task.id, section: task.section, description: task.description })),
+      allTasks.map((task) => ({
+        id: task.id,
+        section: task.section,
+        profile: task.profile ?? "full",
+        description: task.description,
+      })),
       null,
       2,
     ));
     return;
   }
   console.log(`Sections: ${listSections().join(", ")}\n`);
-  console.log(`${"SECTION".padEnd(12)} ${"TASK".padEnd(28)} DESCRIPTION`);
+  console.log(`${"PROFILE".padEnd(7)} ${"SECTION".padEnd(12)} ${"TASK".padEnd(28)} DESCRIPTION`);
   for (const task of allTasks) {
-    console.log(`${task.section.padEnd(12)} ${task.id.padEnd(28)} ${task.description}`);
+    console.log(
+      `${(task.profile ?? "full").padEnd(7)} ${task.section.padEnd(12)} ${task.id.padEnd(28)} ${task.description}`,
+    );
   }
 }
 
@@ -199,7 +210,17 @@ async function runCommand(flags: Flags): Promise<void> {
       `Command not found: ${binary}. Install it, fix PATH, or run \`harnessbench doctor\` and \`harnessbench init\`.`,
     );
   }
-  const tasks = filterTasks(csv(text(flags, "suite")), csv(text(flags, "task")));
+  const sections = csv(text(flags, "suite"));
+  const ids = csv(text(flags, "task"));
+  const profileValue = text(flags, "profile");
+  if (profileValue !== undefined && profileValue !== "core" && profileValue !== "full") {
+    throw new Error("--profile must be \"core\" or \"full\".");
+  }
+  const profile: TaskProfile = flags.get("all") === true
+    ? "full"
+    : (profileValue as TaskProfile | undefined)
+      ?? (sections.length > 0 || ids.length > 0 ? "full" : "core");
+  const tasks = filterTasks(sections, ids, profile);
   if (tasks.length === 0) throw new Error("No tasks match the requested filters.");
 
   const repsRaw = text(flags, "reps");
@@ -217,6 +238,7 @@ async function runCommand(flags: Flags): Promise<void> {
     manifest,
     tasks,
     seed,
+    profile,
     reps,
     keep,
     log: verbose ? (line) => console.error(line) : undefined,
@@ -233,11 +255,14 @@ async function runCommand(flags: Flags): Promise<void> {
   } else {
     console.log(`HarnessBench · ${manifest.id} · seed ${seed}`);
     console.log(`Source: ${resolved.source}`);
+    console.log(`Profile: ${report.profile} · ${report.totals.tasks} tasks · ${report.totals.turns} turns`);
     console.log(`Overall ${pct(report.overall)} / 100\n`);
     for (const section of report.sections) {
       const stage = `${section.validTasks}/${section.tasks} valid`;
       console.log(`${section.section.padEnd(12)} ${pct(section.score).padStart(6)}   (${stage})`);
     }
+    const tokens = report.totals.estimated ? `~${report.totals.tokens.toLocaleString()}` : report.totals.tokens.toLocaleString();
+    console.log(`\nTokens: ${tokens} · Time: ${(report.totals.durationMs / 60_000).toFixed(1)} min`);
     console.log(`\nJSON:   ${base}.json`);
     console.log(`Report: ${base}.md`);
   }
@@ -255,19 +280,77 @@ async function readReport(file: string): Promise<SuiteReport> {
   return parsed;
 }
 
-function sectionMap(report: SuiteReport): Map<string, number> {
-  return new Map(report.sections.map((section) => [section.section, section.score]));
+interface Cost {
+  tokens: number;
+  durationMs: number;
+  estimated: boolean;
+  turns: number;
+}
+
+function reportCost(report: SuiteReport): Cost {
+  if (report.totals) {
+    return {
+      tokens: report.totals.tokens,
+      durationMs: report.totals.durationMs,
+      estimated: report.totals.estimated,
+      turns: report.totals.turns,
+    };
+  }
+  return {
+    tokens: report.results.reduce((total, result) => total + result.usage.total, 0),
+    durationMs: report.results.reduce((total, result) => total + result.durationMs, 0),
+    estimated: report.results.some((result) => result.usage.estimated),
+    turns: report.results.reduce((total, result) => total + result.turns, 0),
+  };
+}
+
+function sectionCost(report: SuiteReport, name: string): Cost {
+  const rows = report.results.filter((result) => result.section === name);
+  return {
+    tokens: rows.reduce((total, result) => total + result.usage.total, 0),
+    durationMs: rows.reduce((total, result) => total + result.durationMs, 0),
+    estimated: rows.some((result) => result.usage.estimated),
+    turns: rows.reduce((total, result) => total + result.turns, 0),
+  };
+}
+
+function resultMap(report: SuiteReport): Map<string, TaskRunResult> {
+  return new Map(report.results.map((result) => [`${result.taskId}#${result.rep}`, result]));
+}
+
+function tokenText(cost: Cost): string {
+  return `${cost.estimated ? "~" : ""}${cost.tokens.toLocaleString()}`;
+}
+
+function ratioText(left: number, right: number): string {
+  if (left <= 0) return "n/a";
+  return `x${(right / left).toFixed(2)}`;
+}
+
+function failureSummary(report: SuiteReport): string {
+  const counts = report.totals?.failureKinds ?? report.results.reduce<Record<string, number>>((total, result) => {
+    total[result.failureKind ?? "none"] = (total[result.failureKind ?? "none"] ?? 0) + 1;
+    return total;
+  }, {});
+  return Object.entries(counts)
+    .filter(([cause, count]) => cause !== "none" && count > 0)
+    .map(([cause, count]) => `${cause}=${count}`)
+    .join(", ") || "none";
 }
 
 async function compareCommand(aFile: string, bFile: string): Promise<void> {
   const a = await readReport(aFile);
   const b = await readReport(bFile);
-  const aSections = sectionMap(a);
-  const bSections = sectionMap(b);
+  const aSections = new Map(a.sections.map((section) => [section.section, section.score]));
+  const bSections = new Map(b.sections.map((section) => [section.section, section.score]));
   const names = [...new Set([...aSections.keys(), ...bSections.keys()])];
+  const aCost = reportCost(a);
+  const bCost = reportCost(b);
 
-  console.log(`A: ${a.harness.id.padEnd(24)} overall ${pct(a.overall)}  (${a.seed})`);
-  console.log(`B: ${b.harness.id.padEnd(24)} overall ${pct(b.overall)}  (${b.seed})\n`);
+  console.log(`A: ${a.harness.id.padEnd(24)} score ${pct(a.overall).padStart(5)}  ${tokenText(aCost).padStart(8)} tokens  ${(aCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(a)}  (${a.seed})`);
+  console.log(`B: ${b.harness.id.padEnd(24)} score ${pct(b.overall).padStart(5)}  ${tokenText(bCost).padStart(8)} tokens  ${(bCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(b)}  (${b.seed})`);
+  console.log("");
+
   console.log(`${"SECTION".padEnd(12)} ${"A".padStart(7)} ${"B".padStart(7)} ${"DELTA".padStart(8)}`);
   for (const name of names) {
     const left = aSections.get(name) ?? 0;
@@ -279,6 +362,69 @@ async function compareCommand(aFile: string, bFile: string): Promise<void> {
   const overallDelta = (b.overall - a.overall) * 100;
   const sign = overallDelta > 0 ? "+" : "";
   console.log(`${"OVERALL".padEnd(12)} ${pct(a.overall).padStart(7)} ${pct(b.overall).padStart(7)} ${`${sign}${overallDelta.toFixed(1)}`.padStart(8)}`);
+  console.log("");
+
+  console.log("Cost by section (tokens; ratio B/A, lower is better)");
+  console.log(`${"SECTION".padEnd(12)} ${"A".padStart(8)} ${"B".padStart(8)} ${"RATIO".padStart(7)}`);
+  for (const name of names) {
+    const left = sectionCost(a, name);
+    const right = sectionCost(b, name);
+    console.log(
+      `${name.padEnd(12)} ${tokenText(left).padStart(8)} ${tokenText(right).padStart(8)} ${ratioText(left.tokens, right.tokens).padStart(7)}`,
+    );
+  }
+  console.log(
+    `${"OVERALL".padEnd(12)} ${tokenText(aCost).padStart(8)} ${tokenText(bCost).padStart(8)} ${ratioText(aCost.tokens, bCost.tokens).padStart(7)}`,
+  );
+  console.log("");
+
+  const aTasks = resultMap(a);
+  const bTasks = resultMap(b);
+  const keys = [...new Set([...aTasks.keys(), ...bTasks.keys()])];
+  console.log("Per-task cost (tokens; ratio B/A, lower is better)");
+  console.log(`${"TASK".padEnd(30)} ${"A".padStart(8)} ${"B".padStart(8)} ${"RATIO".padStart(7)} ${"ΔSCORE".padStart(8)}`);
+  for (const key of keys) {
+    const left = aTasks.get(key);
+    const right = bTasks.get(key);
+    const leftTokens = left?.usage.total ?? 0;
+    const rightTokens = right?.usage.total ?? 0;
+    const scoreDelta = (right?.score ?? 0) - (left?.score ?? 0);
+    const scoreSign = scoreDelta > 0 ? "+" : "";
+    console.log(
+      `${key.padEnd(30)} ${tokenText({ ...aCost, tokens: leftTokens }).padStart(8)} ${tokenText({ ...bCost, tokens: rightTokens }).padStart(8)} ${ratioText(leftTokens, rightTokens).padStart(7)} ${`${scoreSign}${(scoreDelta * 100).toFixed(1)}`.padStart(8)}`,
+    );
+  }
+}
+
+async function rankCommand(files: readonly string[], by: "score" | "tokens"): Promise<void> {
+  if (files.length < 2) throw new Error("rank requires at least two report files.");
+  const reports = await Promise.all(files.map(readReport));
+  const rows = reports.map((report) => ({
+    report,
+    cost: reportCost(report),
+  }));
+  rows.sort((left, right) => by === "tokens"
+    ? left.cost.tokens - right.cost.tokens
+    : right.report.overall - left.report.overall
+      || left.cost.tokens - right.cost.tokens);
+
+  const seeds = new Set(reports.map((report) => report.seed));
+  const profiles = new Set(reports.map((report) => report.profile ?? "full"));
+  if (seeds.size > 1) console.log(`Warning: reports use different seeds (${[...seeds].join(", ")}).`);
+  if (profiles.size > 1) console.log(`Warning: reports use different profiles (${[...profiles].join(", ")}).`);
+  if (seeds.size > 1 || profiles.size > 1) console.log("");
+
+  const minTokens = Math.min(...rows.map((row) => row.cost.tokens));
+  console.log(`Ranked by ${by === "tokens" ? "tokens (lower is better)" : "score (higher is better)"}\n`);
+  console.log(`${"#".padStart(2)} ${"HARNESS".padEnd(28)} ${"PROFILE".padEnd(6)} ${"SCORE".padStart(7)} ${"VALID".padStart(7)} ${"TOKENS".padStart(10)} ${"COST".padStart(7)} ${"TIME".padStart(7)}`);
+  rows.forEach((row, index) => {
+    const valid = `${row.report.totals?.validTasks ?? row.report.results.filter((result) => result.validity).length}/${row.report.totals?.tasks ?? row.report.results.length}`;
+    const tokens = row.cost.estimated ? `~${row.cost.tokens.toLocaleString()}` : row.cost.tokens.toLocaleString();
+    const costRatio = minTokens > 0 ? `x${(row.cost.tokens / minTokens).toFixed(2)}` : "n/a";
+    console.log(
+      `${String(index + 1).padStart(2)} ${row.report.harness.id.padEnd(28)} ${(row.report.profile ?? "full").padEnd(6)} ${pct(row.report.overall).padStart(7)} ${valid.padStart(7)} ${tokens.padStart(10)} ${costRatio.padStart(7)} ${`${(row.cost.durationMs / 60_000).toFixed(1)}m`.padStart(7)}`,
+    );
+  });
 }
 
 async function main(): Promise<void> {
@@ -297,6 +443,31 @@ async function main(): Promise<void> {
     const [aFile, bFile] = rest;
     if (!aFile || !bFile) throw new Error("compare requires two report files.");
     await compareCommand(aFile, bFile);
+    return;
+  }
+
+  if (command === "rank") {
+    const files: string[] = [];
+    let by = "score";
+    for (let index = 0; index < rest.length; index += 1) {
+      const arg = rest[index];
+      if (!arg) continue;
+      if (arg === "--by") {
+        const value = rest[index + 1];
+        if (!value) throw new Error("--by requires a value.");
+        by = value;
+        index += 1;
+      } else if (arg.startsWith("--by=")) {
+        by = arg.slice("--by=".length);
+      } else if (arg.startsWith("--")) {
+        throw new Error(`Unknown rank option "${arg}".`);
+      } else {
+        files.push(arg);
+      }
+    }
+    if (files.length < 2) throw new Error("rank requires at least two report files.");
+    if (by !== "score" && by !== "tokens") throw new Error("--by must be \"score\" or \"tokens\".");
+    await rankCommand(files, by);
     return;
   }
 

@@ -18,6 +18,7 @@ export const projectScopeTask: Task = {
   id: "scoping/projects",
   section: "scoping",
   description: "A fact taught in one project does not leak into another project.",
+  profile: "core",
   setup: async (ctx) => {
     await seedProject(ctx, "projects/alpha");
     await seedProject(ctx, "projects/beta");

@@ -40,30 +40,61 @@ export function formatMarkdown(report: SuiteReport): string {
   lines.push(`- Command: \`${harness.command.join(" ")}\``);
   lines.push(`- Prompt mode: \`${harness.promptMode ?? "stdin"}\``);
   lines.push(`- Seed: \`${report.seed}\``);
+  lines.push(`- Profile: \`${report.profile}\``);
   lines.push(`- Started: ${report.startedAt}`);
   lines.push(`- Finished: ${report.finishedAt}`);
-  lines.push(`- **Overall: ${pct(report.overall)} / 100**`, "");
+  lines.push(`- **Overall: ${pct(report.overall)} / 100**`);
+  if (report.totals) {
+    lines.push(
+      `- Cost: ${report.totals.estimated ? "~" : ""}${report.totals.tokens.toLocaleString()} tokens, ` +
+        `${(report.totals.durationMs / 60_000).toFixed(1)} min, ${report.totals.turns} turns`,
+    );
+  }
+  lines.push("");
 
   lines.push("## Sections", "");
-  lines.push("| Section | Score | Tasks | Valid | Scored checks | Validity failures |");
-  lines.push("| --- | ---: | ---: | ---: | ---: | ---: |");
+  lines.push("| Section | Score | Tasks | Valid | Scored checks | Validity failures | Tokens | Time |");
+  lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const section of report.sections) {
+    const usage = section.usage ?? { tokens: 0, durationMs: 0, estimated: false };
     lines.push(
-      `| ${section.section} | ${pct(section.score)} | ${section.tasks} | ${section.validTasks} | ${section.scoredChecks} | ${section.validityFailures} |`,
+      `| ${section.section} | ${pct(section.score)} | ${section.tasks} | ${section.validTasks} | ${section.scoredChecks} | ${section.validityFailures} | ${usage.estimated ? "~" : ""}${usage.tokens.toLocaleString()} | ${seconds(usage.durationMs)} |`,
     );
   }
   lines.push("");
 
   lines.push("## Tasks", "");
-  lines.push("| Task | Rep | Score | Valid | Turns | Tokens | Time |");
-  lines.push("| --- | ---: | ---: | :---: | ---: | ---: | ---: |");
+  lines.push("| Task | Rep | Score | Valid | Cause | Turns | Tokens | Time |");
+  lines.push("| --- | ---: | ---: | :---: | --- | ---: | ---: | ---: |");
   for (const result of report.results) {
     const tokens = result.usage.estimated ? `~${result.usage.total.toLocaleString()}` : result.usage.total.toLocaleString();
     lines.push(
-      `| \`${result.taskId}\` | ${result.rep} | ${pct(result.score)} | ${result.validity ? "yes" : "**no**"} | ${result.turns} | ${tokens} | ${seconds(result.durationMs)} |`,
+      `| \`${result.taskId}\` | ${result.rep} | ${pct(result.score)} | ${result.validity ? "yes" : "**no**"} | ${result.failureKind ?? "none"} | ${result.turns} | ${tokens} | ${seconds(result.durationMs)} |`,
     );
   }
   lines.push("");
+
+  if (report.totals?.failureKinds) {
+    lines.push("## Failure attribution", "");
+    const meanings: Record<string, string> = {
+      "run-error": "process failed, timed out, or crashed",
+      validity: "leak, fabrication, empty answer, or another validity guard",
+      gate: "required artifact or correct answer was absent",
+      partial: "task completed but some scored checks failed",
+    };
+    const failures = Object.entries(report.totals.failureKinds)
+      .filter(([cause, count]) => cause !== "none" && count > 0);
+    if (failures.length === 0) {
+      lines.push("No failed tasks.");
+    } else {
+      lines.push("| Cause | Count | Meaning |");
+      lines.push("| --- | ---: | --- |");
+      for (const [cause, count] of failures) {
+        lines.push(`| ${cause} | ${count} | ${meanings[cause] ?? ""} |`);
+      }
+    }
+    lines.push("");
+  }
 
   const failing = report.results.filter(
     (result) => result.status === "error" || !result.validity || result.checks.some((check) => !check.pass),

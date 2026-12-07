@@ -28,7 +28,7 @@ exactly like any other MCP server or plugin.
 | `scoping` | 2 | Does state stay inside the project where it was learned, including a three-project matrix? |
 | `learning` | 5 | Are preferences and corrections applied to unseen files? Does an inferred convention or taught procedure transfer? |
 | `continuity` | 3 | Is a plan taught in one session started, resumed, and revised across later sessions? |
-| `efficiency` | 3 | Are one or several buried facts retrieved correctly within token and time budgets? |
+| `efficiency` | 3 | Are buried facts retrieved correctly? Cost is tracked in tokens and time, not graded on a fixed budget. |
 | `robustness` | 2 | Does learnt state beat one or several conflicting, stale notes in the workspace? |
 
 Each section contains one or more tasks. A task is a sequence of sessions over a
@@ -63,6 +63,34 @@ a swapped value behind a single aggregate answer.
 | `efficiency/multi-needle` | efficiency | four current facts among retired decoys |
 | `robustness/stale-notes` | robustness | one conflicting workspace text |
 | `robustness/conflicting-notes` | robustness | two conflicting workspace texts |
+
+### Profiles
+
+The default `core` profile runs nine tasks / 23 prompts: `memory/retention`,
+`memory/mqar`, `memory/update`, `scoping/projects`, `learning/preferences`,
+`learning/skills`, `continuity/handoff`, `efficiency/context`, and
+`robustness/stale-notes`. This covers every section and cuts the prompt count to
+roughly a third of the full run. The `full` profile adds the MQAR
+interference/capacity tiers, multihop, matrix, feedback/example transfer,
+resume/plan-update, registry/multi-needle, and conflicting-notes. Explicit
+`--suite`/`--task` filters default to the full profile so a named stress task is
+never silently skipped.
+
+### Fair run boundaries
+
+Each task gets a fresh workspace, a fresh `HB_STATE_DIR`, and a git repository
+with a seed commit before the first prompt. That removes two environmental
+confounds seen in real pilots: repository-aware tools refusing a non-git folder,
+and external state leaking between tasks through a shared project identity.
+Manifest `env` values expand `{runRoot}`, `{workspace}`, `{stateDir}`,
+`{taskId}`, and `{rep}`, so a configuration can point its own backend at
+per-task state without benchmark code knowing the backend.
+
+Every prompt is prefixed with an automated-evaluation preamble telling the
+harness not to wait for confirmation and to accept pending memory/skill
+proposals that match the task. This keeps approval-first configurations from
+being penalised for a missing human channel. A manifest can disable the preamble
+with `"promptPreamble": ""`; all configurations receive the same default.
 
 ## Why a black-box suite is still meaningful
 
@@ -115,8 +143,17 @@ per-check outcomes, failing prompts and responses, token usage, wall-clock time,
 seed, and the harness manifest (env values redacted).
 
 Token counts come from the harness via an optional `usagePattern` regex. When it
-is absent, the runner estimates from character counts and marks the numbers as
-approximate. Efficiency checks always sit behind a correctness gate.
+is absent, the runner estimates from character counts. Efficiency tasks gate on
+a correct answer but do **not** assign an arbitrary budget score. The report
+records tokens, time, and turns per task, section, and run; `compare` prints the
+cost ratio per task and section (`B/A`, lower is better). This makes efficiency a
+relative measurement between configurations rather than a constant 100.
+
+Each task also carries a `failureKind`: `run-error`, `validity`, `gate`,
+`partial`, or `none`. Reports show the cause beside the score and summarise the
+counts, so an invalid run can be attributed to infrastructure, a missing
+artifact, a leak/fabrication, or ordinary partial credit instead of being read as
+a harness-quality number.
 
 ## Harness manifests
 
@@ -160,6 +197,11 @@ only in how the harness is configured. Run both and use:
 ```
 harnessbench compare reports/without.json reports/with.json
 ```
+
+The comparison shows score deltas, cost by section, and per-task token ratios.
+Use the same seed and profile; a lower `B/A` ratio means the second
+configuration spent fewer tokens for the same task set. `harnessbench rank`
+takes several reports and orders them by score or by token cost.
 
 ## Agent-enabled operation
 
@@ -224,11 +266,12 @@ only honest way to report a score.
 - **Compaction.** Because boundaries are process boundaries, a harness that
   compacts inside a long single session is not directly exercised. A
   context-stress task that forces in-session compaction is a natural addition.
-- **Approval gates.** Skill approval is not yet modelled; it needs a
-  harness-specific interaction channel, which would break the black-box rule.
+- **Approval gates.** The default preamble tells a harness not to wait for
+  approval, but it cannot operate a backend-specific approval UI. This removes
+  the obvious block without proving that a proposal was actually accepted.
 - **Cost attribution.** Tokens are reported per task, not per feature. Use
-  `--reps` and the efficiency section for relative comparisons. The capacity
-  and multi-needle tasks are deliberately expensive stress tiers; filter with
-  `--suite` or `--task` when a full run is unnecessary.
+  `--reps` and `compare` for relative cost; a single run is not a cost
+  benchmark. The capacity and multi-needle tasks are deliberately expensive
+  stress tiers; use the core profile or `--task` for a targeted run.
 - **Attribution.** The suite measures outcomes. Isolating the contribution of a
   specific tool requires A/B manifests, which is the intended workflow.
