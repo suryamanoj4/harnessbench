@@ -146,6 +146,11 @@ export function runProcess(command: string, args: string[], options: ProcessOpti
       finish(code);
     });
 
+    // A harness may exit before consuming stdin. EPIPE is expected then; other
+    // stdin failures are recorded but should not crash the runner.
+    child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") stderr += `\nstdin: ${error.message}`;
+    });
     child.stdin?.end(options.stdin ?? "");
   });
 }

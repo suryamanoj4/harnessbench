@@ -326,7 +326,7 @@ DESIGN.md         rationale, protocol, scoring, limitations
 
 ## Status
 
-HarnessBench 0.3.0 ships six sections and 24 tasks, a 9-task core profile,
+HarnessBench 0.3.1 ships six sections and 24 tasks, a 9-task core profile,
 independent seeded runs, per-task cost attribution, automatic session cleanup,
 and separate seeded git repositories for project scoping.
 

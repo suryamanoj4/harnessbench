@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { responseAbstainsFor, responseNoUnexpectedNonce } from "../dist/grader.js";
+import { runProcess } from "../dist/util.js";
 
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cli = path.join(root, "dist", "cli.js");
@@ -103,6 +104,15 @@ try {
     lastTurn: { response: `missing key is ${digitNonce}` },
   });
   check("digit-boundary nonce is treated as fabrication", fabricated.pass === false);
+
+  console.log("\nprocess plumbing");
+  const earlyExit = await runProcess(process.execPath, ["-e", "process.exit(0)"], {
+    cwd: root,
+    env: process.env,
+    stdin: "x".repeat(1024 * 1024),
+    timeoutMs: 5_000,
+  });
+  check("early stdin close does not crash", earlyExit.exitCode === 0 && !earlyExit.timedOut);
 
   console.log("\ncore profile: sim-memory");
   const core = runSuite("sim-memory", "core");
