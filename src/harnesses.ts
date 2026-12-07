@@ -1,6 +1,11 @@
 import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { HarnessManifest } from "./types.js";
+
+const OPENCODE_CLEANUP = fileURLToPath(
+  new URL("../scripts/cleanup-opencode-sessions.mjs", import.meta.url),
+);
 
 /** A supported way to run a real harness non-interactively. */
 export interface HarnessAdapter {
@@ -11,6 +16,8 @@ export interface HarnessAdapter {
   command: readonly string[];
   promptMode: "stdin" | "arg";
   timeoutMs: number;
+  cleanupCommand?: readonly string[] | undefined;
+  cleanupTimeoutMs?: number | undefined;
 }
 
 /**
@@ -27,6 +34,8 @@ export const ADAPTERS: readonly HarnessAdapter[] = [
     command: ["opencode", "run", "--auto"],
     promptMode: "arg",
     timeoutMs: 600_000,
+    cleanupCommand: [process.execPath, OPENCODE_CLEANUP],
+    cleanupTimeoutMs: 120_000,
   },
   {
     id: "claude-code",
@@ -74,6 +83,8 @@ export function adapterManifest(
     command: [...adapter.command],
     promptMode: adapter.promptMode,
     timeoutMs: overrides.timeoutMs ?? adapter.timeoutMs,
+    cleanupCommand: adapter.cleanupCommand ? [...adapter.cleanupCommand] : undefined,
+    cleanupTimeoutMs: adapter.cleanupTimeoutMs,
   };
 }
 

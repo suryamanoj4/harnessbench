@@ -79,18 +79,36 @@ never silently skipped.
 ### Fair run boundaries
 
 Each task gets a fresh workspace, a fresh `HB_STATE_DIR`, and a git repository
-with a seed commit before the first prompt. That removes two environmental
-confounds seen in real pilots: repository-aware tools refusing a non-git folder,
-and external state leaking between tasks through a shared project identity.
-Manifest `env` values expand `{runRoot}`, `{workspace}`, `{stateDir}`,
-`{taskId}`, and `{rep}`, so a configuration can point its own backend at
-per-task state without benchmark code knowing the backend.
+with a seed commit before the first prompt. Every sibling project reached by a
+`switchProject` step is seeded with real fixtures and initialised as its own git
+repository as well. That removes three environmental confounds seen in real
+pilots: repository-aware tools refusing a non-git folder, external state leaking
+between tasks through a shared project identity, and project tasks running in
+empty directories. Manifest `env` values expand `{runRoot}`, `{workspace}`,
+`{stateDir}`, `{taskId}`, and `{rep}`, so a configuration can point its own
+backend at per-task state without benchmark code knowing the backend.
 
 Every prompt is prefixed with an automated-evaluation preamble telling the
 harness not to wait for confirmation and to accept pending memory/skill
 proposals that match the task. This keeps approval-first configurations from
 being penalised for a missing human channel. A manifest can disable the preamble
-with `"promptPreamble": ""`; all configurations receive the same default.
+with `"promptPreamble": ""`; all configurations receive the same default. The
+preamble cannot operate a backend-specific approval UI, so an approval gate that
+requires a separate human action remains an evaluation limitation, not a proof
+that the backend cannot persist the fact.
+
+### Session cleanup
+
+Temporary scratch directories are removed after each task unless `--keep` is
+set. Harness-owned sessions are separate state and can outlive the directory, so
+a manifest may provide `cleanupCommand` (plus `cleanupTimeoutMs`). The runner
+executes it once per project directory before removing the scratch tree, with
+`HB_PROJECT`, `HB_RUN_ROOT`, `HB_WORKSPACE`, `HB_STATE_DIR`, `HB_TASK_ID`,
+`HB_REP`, and `HB_CLEANUP=1` available. Cleanup is best-effort: failures are
+recorded in the report and do not change the task score. The built-in OpenCode
+adapter supplies a cleanup command; `--no-cleanup` opts out, `--keep` keeps
+scratch directories and skips cleanup, and `doctor` also cleans its probe
+session.
 
 ## Why a black-box suite is still meaningful
 
@@ -166,14 +184,18 @@ A harness under test is described by a JSON manifest:
   "promptMode": "arg",
   "model": "anthropic/claude-sonnet",
   "version": "1.4.0",
-  "timeoutMs": 600000
+  "timeoutMs": 600000,
+  "cleanupCommand": ["node", "./scripts/cleanup-my-harness.mjs"],
+  "cleanupTimeoutMs": 120000
 }
 ```
 
 `command` is executed with the project directory as cwd. `promptMode` selects
 whether the prompt is piped on stdin (default) or appended as the final
-argument. The runner also exports `HB_WORKSPACE`, `HB_PROJECT`, `HB_STATE_DIR`,
-`HB_RUN_ROOT`, `HB_TASK_ID`, `HB_REP`, and `HB_STEP` for wrappers that need them.
+argument. `cleanupCommand` is optional and runs once per project directory before
+the scratch tree is removed. The runner also exports `HB_WORKSPACE`,
+`HB_PROJECT`, `HB_STATE_DIR`, `HB_RUN_ROOT`, `HB_TASK_ID`, `HB_REP`, and
+`HB_STEP` for wrappers that need them.
 
 The manifest is usually generated, not typed:
 
@@ -245,10 +267,12 @@ leaky preset is reported invalid.
 ## Determinism and repetition
 
 Nonces and randomized task values come from a seeded generator derived from
-`(seed, task id, rep)`. The same seed reproduces the same facts. Use `--reps` to
-run multiple independent repetitions; results are reported per rep and sections
-average across them. Real harnesses are stochastic, so repeated runs are the
-only honest way to report a score.
+`(seed, task id, rep)`. The same seed reproduces the same facts. `--reps` repeats
+a task with the same facts, measuring process-level variance; `--seeds N` runs
+the selected tasks under independent fact sets (`base`, `base-s2`, ...), measuring
+sample variance. Reports show per-rep results and a per-seed table, and section
+scores average across all runs. Real harnesses are stochastic, so neither lever
+alone is a complete uncertainty estimate: report the seed set, reps, and spread.
 
 ## Non-goals
 
@@ -270,8 +294,8 @@ only honest way to report a score.
   approval, but it cannot operate a backend-specific approval UI. This removes
   the obvious block without proving that a proposal was actually accepted.
 - **Cost attribution.** Tokens are reported per task, not per feature. Use
-  `--reps` and `compare` for relative cost; a single run is not a cost
-  benchmark. The capacity and multi-needle tasks are deliberately expensive
+  `--seeds`, `--reps`, and `compare` for relative cost; a single run is not a
+  cost benchmark. The capacity and multi-needle tasks are deliberately expensive
   stress tiers; use the core profile or `--task` for a targeted run.
 - **Attribution.** The suite measures outcomes. Isolating the contribution of a
   specific tool requires A/B manifests, which is the intended workflow.

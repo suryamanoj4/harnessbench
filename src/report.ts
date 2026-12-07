@@ -40,7 +40,11 @@ export function formatMarkdown(report: SuiteReport): string {
   lines.push(`- Command: \`${harness.command.join(" ")}\``);
   lines.push(`- Prompt mode: \`${harness.promptMode ?? "stdin"}\``);
   lines.push(`- Seed: \`${report.seed}\``);
+  if (report.seeds && report.seeds.length > 1) {
+    lines.push(`- Seeds: \`${report.seeds.join(", ")}\``);
+  }
   lines.push(`- Profile: \`${report.profile}\``);
+  lines.push(`- Task runs: ${report.totals?.tasks ?? report.results.length}`);
   lines.push(`- Started: ${report.startedAt}`);
   lines.push(`- Finished: ${report.finishedAt}`);
   lines.push(`- **Overall: ${pct(report.overall)} / 100**`);
@@ -49,6 +53,9 @@ export function formatMarkdown(report: SuiteReport): string {
       `- Cost: ${report.totals.estimated ? "~" : ""}${report.totals.tokens.toLocaleString()} tokens, ` +
         `${(report.totals.durationMs / 60_000).toFixed(1)} min, ${report.totals.turns} turns`,
     );
+    if ((report.totals.cleanupFailures ?? 0) > 0) {
+      lines.push(`- Cleanup warnings: ${report.totals.cleanupFailures} project director${report.totals.cleanupFailures === 1 ? "y" : "ies"} failed`);
+    }
   }
   lines.push("");
 
@@ -63,13 +70,32 @@ export function formatMarkdown(report: SuiteReport): string {
   }
   lines.push("");
 
+  if (report.runs && report.runs.length > 1) {
+    lines.push("## Seeds", "");
+    lines.push("| Seed | Overall | Tasks | Valid | Tokens | Time |");
+    lines.push("| --- | ---: | ---: | ---: | ---: | ---: |");
+    for (const run of report.runs) {
+      const usage = run.totals.estimated ? `~${run.totals.tokens.toLocaleString()}` : run.totals.tokens.toLocaleString();
+      lines.push(
+        `| \`${run.seed}\` | ${pct(run.overall)} | ${run.totals.tasks} | ${run.totals.validTasks} | ${usage} | ${seconds(run.totals.durationMs)} |`,
+      );
+    }
+    lines.push("");
+  }
+
+  const multiSeed = (report.seeds?.length ?? 0) > 1;
   lines.push("## Tasks", "");
-  lines.push("| Task | Rep | Score | Valid | Cause | Turns | Tokens | Time |");
-  lines.push("| --- | ---: | ---: | :---: | --- | ---: | ---: | ---: |");
+  lines.push(multiSeed
+    ? "| Task | Seed | Rep | Score | Valid | Cause | Turns | Tokens | Time |"
+    : "| Task | Rep | Score | Valid | Cause | Turns | Tokens | Time |");
+  lines.push(multiSeed
+    ? "| --- | --- | ---: | ---: | :---: | --- | ---: | ---: | ---: |"
+    : "| --- | ---: | ---: | :---: | --- | ---: | ---: | ---: |");
   for (const result of report.results) {
     const tokens = result.usage.estimated ? `~${result.usage.total.toLocaleString()}` : result.usage.total.toLocaleString();
+    const seed = multiSeed ? ` \`${result.seed ?? report.seed}\` |` : "";
     lines.push(
-      `| \`${result.taskId}\` | ${result.rep} | ${pct(result.score)} | ${result.validity ? "yes" : "**no**"} | ${result.failureKind ?? "none"} | ${result.turns} | ${tokens} | ${seconds(result.durationMs)} |`,
+      `| \`${result.taskId}\` |${seed} ${result.rep} | ${pct(result.score)} | ${result.validity ? "yes" : "**no**"} | ${result.failureKind ?? "none"} | ${result.turns} | ${tokens} | ${seconds(result.durationMs)} |`,
     );
   }
   lines.push("");
@@ -102,7 +128,8 @@ export function formatMarkdown(report: SuiteReport): string {
   if (failing.length > 0) {
     lines.push("## Failures", "");
     for (const result of failing) {
-      lines.push(`### ${result.taskId} · rep ${result.rep} · ${pct(result.score)}`, "");
+      const seed = multiSeed ? ` · seed ${result.seed ?? report.seed}` : "";
+      lines.push(`### ${result.taskId} · rep ${result.rep}${seed} · ${pct(result.score)}`, "");
       lines.push(`_${result.description}_`, "");
       const failures = failureLines(result);
       if (failures.length === 0) {

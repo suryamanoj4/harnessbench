@@ -117,13 +117,43 @@ runs it.
 
 ### Fair run boundaries
 
-Every task runs in a fresh workspace with its own `HB_STATE_DIR`, and the runner
-initialises a git repository and seed commit before the first prompt. This keeps
-repository-aware tools (indexers, project-scoped memory) from failing for
-environment reasons rather than harness behaviour. The default prompt preamble
-also tells the harness that this is an automated run: do not wait for approval,
-and accept pending memory/skill proposals that match the task. Set
+Every task runs in a fresh workspace with its own `HB_STATE_DIR`. The workspace
+and every sibling project reached by a `switchProject` step are seeded with real
+fixtures and initialised as separate git repositories before the first prompt.
+This keeps repository-aware tools (indexers, project-scoped memory) from failing
+for environment reasons rather than harness behaviour, and makes the scoping
+tasks exercise genuinely separate projects. The default prompt preamble also
+tells the harness that this is an automated run: do not wait for approval, and
+accept pending memory/skill proposals that match the task. Set
 `"promptPreamble": ""` in a manifest to disable it.
+
+### Repetitions and independent seeds
+
+There are two ways to repeat a run, and they answer different questions:
+
+- `--reps N` repeats each task N times with the same seed. The facts are
+  identical across reps, so this measures process-level run variance.
+- `--seeds N` runs each task once per independent seed, deriving
+  `<seed>-s2`, `<seed>-s3`, and so on. The facts differ between seeds, so this
+  measures sample variance and makes a score less dependent on one lucky nonce
+  set.
+
+Reports include a per-seed table when more than one seed is used. Use both when
+you need a credible estimate: a small run with `--seeds 2` or `--seeds 3` is
+usually more informative than many reps of one fact set.
+
+### Test-session cleanup
+
+The workspace and state directory are temporary. By default, the runner also
+deletes harness sessions created under those temporary directories at the end
+of each task, before removing the scratch tree. The built-in OpenCode adapter
+ships a cleanup command for this; custom manifests can set `cleanupCommand` and
+`cleanupTimeoutMs` to provide the same hook.
+
+`--no-cleanup` keeps the harness sessions, and `--keep` keeps the scratch
+directories and also skips cleanup. `doctor` cleans up its probe session too.
+The cleanup command receives `HB_PROJECT`, `HB_RUN_ROOT`, `HB_WORKSPACE`,
+`HB_STATE_DIR`, `HB_TASK_ID`, `HB_REP`, and `HB_CLEANUP=1`.
 
 ### Intensive recall kit
 
@@ -172,8 +202,8 @@ config, configure it without the backend, save another config, and run both with
 the same seed:
 
 ```sh
-harnessbench run --config configs/with-cairn.json --seed ab-1 --out reports/ab
-harnessbench run --config configs/without-cairn.json --seed ab-1 --out reports/ab
+harnessbench run --config configs/with-cairn.json --seed ab-1 --seeds 2 --out reports/ab
+harnessbench run --config configs/without-cairn.json --seed ab-1 --seeds 2 --out reports/ab
 harnessbench compare <without-report.json> <with-report.json>
 ```
 
@@ -186,8 +216,8 @@ measurement.
 The efficiency tasks gate on a correct answer; there is no arbitrary token or
 time budget. Every report records tokens, wall time, and turns per task, section,
 and run. `compare` prints the cost delta and a `B/A` ratio per section and per
-task, where **lower is better**. Use the same seed and profile for a fair
-relative comparison. Use `harnessbench rank` across several reports to order
+task, where **lower is better**. Use the same seed set (base seed and seed
+count), reps, and profile for a fair relative comparison. Use `harnessbench rank` across several reports to order
 configurations by score or by token cost.
 
 ### Harness contract
@@ -199,12 +229,14 @@ Sessions are real process boundaries; if a harness keeps its own session alive,
 that is its choice.
 
 Optional manifest fields: `description`, `env`, `model`, `version`,
-`timeoutMs`, `promptPreamble`, and `usagePattern` (a regex with named groups
-`input`, `output`, `cacheRead`, `total` for token accounting). Without
-`usagePattern`, tokens are estimated from character counts. `env` values support
-the placeholders `{runRoot}`, `{workspace}`, `{stateDir}`, `{taskId}`, and
-`{rep}` for per-task isolation. Set `"promptPreamble": ""` to disable the
-automated-run/approval preamble.
+`timeoutMs`, `promptPreamble`, `usagePattern` (a regex with named groups
+`input`, `output`, `cacheRead`, `total` for token accounting),
+`cleanupCommand`, and `cleanupTimeoutMs`. Without `usagePattern`, tokens are
+estimated from character counts. `env` values support the placeholders
+`{runRoot}`, `{workspace}`, `{stateDir}`, `{taskId}`, and `{rep}` for per-task
+isolation. Set `"promptPreamble": ""` to disable the automated-run/approval
+preamble. A custom harness that creates sessions outside its cwd can provide a
+`cleanupCommand`; the built-in OpenCode adapter already does.
 
 ### Presets
 
@@ -247,8 +279,8 @@ harnessbench init [--harness id | --command "line"] [--name id] [--out file]
 harnessbench doctor [--config preset|file | --harness id] [--json]
 harnessbench list [--json]
 harnessbench run [--config preset|file | --harness id] [--profile core|full] [--all]
-                 [--suite a,b] [--task id] [--reps n] [--seed value] [--out dir]
-                 [--keep] [--verbose] [--json]
+                 [--suite a,b] [--task id] [--reps n] [--seed value] [--seeds n]
+                 [--out dir] [--keep] [--no-cleanup] [--verbose] [--json]
 harnessbench compare <a.json> <b.json>
 harnessbench rank <report.json...> [--by score|tokens]
 ```
@@ -269,11 +301,13 @@ src/
   config.ts       config discovery and manifest resolution
   init.ts         `init`: pick a harness and write a manifest
   doctor.ts       `doctor`: one probe prompt before a full run
+  cleanup.ts      best-effort harness-session cleanup hook
   report.ts       JSON and Markdown
-  cli.ts          detect | init | doctor | list | run | compare
+  cli.ts          detect | init | doctor | list | run | compare | rank
   index.ts        programmatic API for importing the suite
 scripts/
   simulated-agent.mjs   reference harness for suite self-tests
+  cleanup-opencode-sessions.mjs  deletes sessions under a run root
   selfcheck.mjs         asserts the suite's controls behave correctly
 configs/          example real-harness manifests
 skills/           portable agent skill
@@ -286,9 +320,11 @@ DESIGN.md         rationale, protocol, scoring, limitations
 The six sections and 24 tasks work end-to-end against the reference harness,
 including drift and leak controls. The default core profile runs 9 tasks in a
 fraction of the time; the full profile retains the stress tiers. Reports include
-per-task cost and failure attribution, and `compare` ranks token cost relative
-to a baseline. Next: in-session compaction, approval-channel modelling, and
-multi-configuration pilots.
+per-task cost, failure attribution, and per-seed results; `compare` ranks token
+cost relative to a baseline. Temporary harness sessions are cleaned up by
+default, and project tasks run in genuinely separate, seeded git repositories.
+Next: in-session compaction, approval-channel modelling, and multi-configuration
+pilots.
 
 ## License
 

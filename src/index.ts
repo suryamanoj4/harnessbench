@@ -6,6 +6,8 @@
  */
 export { runSuite } from "./runner.js";
 export type { RunOptions } from "./runner.js";
+export { runCleanup } from "./cleanup.js";
+export type { CleanupOptions, CleanupResult } from "./cleanup.js";
 export { allTasks, filterTasks, listSections } from "./suites/index.js";
 export { loadManifest, PRESETS, validateManifest } from "./presets.js";
 export { formatMarkdown, redactManifest, redactReport } from "./report.js";
@@ -21,11 +23,13 @@ export type {
   Check,
   CheckOutcome,
   CheckResult,
+  CleanupSummary,
   EvalContext,
   FailureKind,
   HarnessManifest,
   ReportTotals,
   SectionScore,
+  SeedScore,
   SimAction,
   Step,
   SuiteReport,

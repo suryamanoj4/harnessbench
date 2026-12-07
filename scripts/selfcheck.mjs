@@ -30,10 +30,10 @@ function check(name, condition, detail = "") {
   }
 }
 
-function runSuite(config, profile = "full") {
+function runSuite(config, profile = "full", extra = []) {
   const result = spawnSync(
     process.execPath,
-    [cli, "run", "--config", config, "--profile", profile, "--seed", SEED, "--out", out, "--json"],
+    [cli, "run", "--config", config, "--profile", profile, "--seed", SEED, "--out", out, "--json", ...extra],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   if (result.error) throw result.error;
@@ -99,6 +99,22 @@ try {
   check("core has 23 turns", core.report.totals?.turns === 23, `${core.report.totals?.turns}`);
   check("core is marked in the report", core.report.profile === "core");
   check("every core task scores 100", core.report.results.every((result) => result.score >= 0.999));
+
+  console.log("\nmulti-seed: sim-memory core");
+  const multi = runSuite("sim-memory", "core", ["--seeds", "2"]);
+  check("exit status 0", multi.status === 0, `got ${multi.status}`);
+  check("two independent seeds are recorded", multi.report.seeds?.length === 2, JSON.stringify(multi.report.seeds));
+  check("two per-seed runs are recorded", multi.report.runs?.length === 2);
+  check("two seeds double the task runs", multi.report.results.length === 18, `${multi.report.results.length}`);
+  check(
+    "every seed run scores 100",
+    (multi.report.runs ?? []).every((run) => run.overall >= 0.999),
+    (multi.report.runs ?? []).map((run) => `${run.seed}:${run.overall.toFixed(3)}`).join(", "),
+  );
+  check(
+    "each seed has the full core task set",
+    (multi.report.runs ?? []).every((run) => run.totals.tasks === 9),
+  );
 
   console.log("\nnegative control: sim-nomemory");
   const negative = runSuite("sim-nomemory");

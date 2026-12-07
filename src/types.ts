@@ -34,6 +34,13 @@ export interface HarnessManifest {
    * groups: input, output, cacheRead, total. Last match wins.
    */
   usagePattern?: string | undefined;
+  /**
+   * Optional cleanup command run once per project directory after the task.
+   * The command receives the normal HB_* environment variables, including
+   * HB_PROJECT for the directory being cleaned.
+   */
+  cleanupCommand?: string[] | undefined;
+  cleanupTimeoutMs?: number | undefined;
 }
 
 /** Paths for a single repetition of a single task. */
@@ -53,7 +60,13 @@ export interface TaskContext extends RunEnvironment {
    * the task explicitly does so.
    */
   fact(name: string): string;
+  /** Write a file relative to the main workspace. */
   write(relativePath: string, content: string): Promise<void>;
+  /**
+   * Write a file relative to the run root. Use this for sibling projects that
+   * later become the working directory through a `switchProject` step.
+   */
+  writeRoot(relativePath: string, content: string): Promise<void>;
   mkdir(relativePath: string): Promise<string>;
   read(relativePath: string): Promise<string | null>;
   rng(): number;
@@ -188,11 +201,19 @@ export interface UsageTotals {
   estimated: boolean;
 }
 
+export interface CleanupSummary {
+  attempts: number;
+  failures: number;
+  messages: string[];
+}
+
 export interface TaskRunResult {
   taskId: string;
   section: string;
   description: string;
   harnessId: string;
+  /** Seed used for this repetition. Optional for reports written before seeds were recorded. */
+  seed?: string | undefined;
   rep: number;
   status: "ok" | "error";
   error?: string | undefined;
@@ -208,6 +229,7 @@ export interface TaskRunResult {
   transcript: TurnRecord[];
   startedAt: string;
   finishedAt: string;
+  cleanup?: CleanupSummary | undefined;
 }
 
 export interface SectionScore {
@@ -227,13 +249,26 @@ export interface ReportTotals extends UsageTotals {
   errors: number;
   turns: number;
   failureKinds: Record<FailureKind, number>;
+  cleanupFailures?: number | undefined;
+}
+
+export interface SeedScore {
+  seed: string;
+  overall: number;
+  sections: SectionScore[];
+  totals: ReportTotals;
 }
 
 export interface SuiteReport {
   harness: HarnessManifest;
   /** Which task profile was selected. */
   profile: TaskProfile;
+  /** Base seed. */
   seed: string;
+  /** All seeds used when the run contains more than one independent seed. */
+  seeds?: string[] | undefined;
+  /** Per-seed aggregates. */
+  runs?: SeedScore[] | undefined;
   startedAt: string;
   finishedAt: string;
   results: TaskRunResult[];

@@ -2,13 +2,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readFileOrNull, ensureDir, nowIso, parseUsage, pathExists, runProcess, writeFileEnsuring, mulberry32, hashSeed, makeNonce, truncate } from "./util.js";
+import { runCleanup } from "./cleanup.js";
 import { failureKind, overallScore, scoreTask, summarizeSections, toOutcome, usageTotals } from "./scoring.js";
 import type {
   Check,
   CheckOutcome,
   CheckResult,
+  CleanupSummary,
   EvalContext,
   HarnessManifest,
+  ReportTotals,
+  SeedScore,
   SectionScore,
   Step,
   SuiteReport,
@@ -23,10 +27,15 @@ import type {
 export interface RunOptions {
   manifest: HarnessManifest;
   tasks: readonly Task[];
+  /** Base seed. Its value is also the first seed when `seeds` is omitted. */
   seed: string;
+  /** Additional independent seeds. Each seed runs the full selected task list. */
+  seeds?: readonly string[] | undefined;
   profile?: TaskProfile | undefined;
   reps?: number | undefined;
   keep?: boolean | undefined;
+  /** Defaults to true unless keep is set. */
+  cleanup?: boolean | undefined;
   log?: ((line: string) => void) | undefined;
 }
 
@@ -55,6 +64,9 @@ function createTaskContext(runRoot: string, taskId: string, rep: number, seed: s
     },
     async write(relativePath: string, content: string): Promise<void> {
       await writeFileEnsuring(path.resolve(workspace, relativePath), content);
+    },
+    async writeRoot(relativePath: string, content: string): Promise<void> {
+      await writeFileEnsuring(path.resolve(runRoot, relativePath), content);
     },
     async mkdir(relativePath: string): Promise<string> {
       const target = path.resolve(workspace, relativePath);
@@ -86,6 +98,26 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function buildTotals(results: readonly TaskRunResult[]): ReportTotals {
+  const failureKinds: Record<TaskRunResult["failureKind"], number> = {
+    none: 0,
+    "run-error": 0,
+    validity: 0,
+    gate: 0,
+    partial: 0,
+  };
+  for (const result of results) failureKinds[result.failureKind] += 1;
+  return {
+    ...usageTotals(results),
+    tasks: results.length,
+    validTasks: results.filter((result) => result.validity).length,
+    errors: results.filter((result) => result.status === "error").length,
+    turns: results.reduce((total, result) => total + result.turns, 0),
+    failureKinds,
+    cleanupFailures: results.reduce((total, result) => total + (result.cleanup?.failures ?? 0), 0),
+  };
+}
+
 function expandEnv(
   env: Record<string, string> | undefined,
   ctx: TaskContext,
@@ -104,6 +136,24 @@ function expandEnv(
       value.replaceAll(/\{(runRoot|workspace|stateDir|taskId|rep)\}/g, (_, name: string) => values[name] ?? ""),
     ]),
   );
+}
+
+function expandCleanupEnv(
+  manifest: HarnessManifest,
+  ctx: TaskContext,
+  projectDir: string,
+): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ...expandEnv(manifest.env, ctx),
+    HB_WORKSPACE: ctx.workspace,
+    HB_PROJECT: projectDir,
+    HB_STATE_DIR: ctx.stateDir,
+    HB_RUN_ROOT: ctx.runRoot,
+    HB_TASK_ID: ctx.taskId,
+    HB_REP: String(ctx.rep),
+    HB_CLEANUP: "1",
+  };
 }
 
 /**
@@ -133,14 +183,24 @@ async function initializeWorkspaceGit(
     return;
   }
   const add = await git(["add", "-A"]);
+  if (add.exitCode !== 0) {
+    log?.(`  git add skipped: ${truncate(add.stderr.trim(), 160)}`);
+    return;
+  }
+  const staged = await git(["diff", "--cached", "--quiet"]);
+  if (staged.exitCode === 0) return;
+  if (staged.exitCode !== 1) {
+    log?.(`  git status skipped: ${truncate(staged.stderr.trim(), 160)}`);
+    return;
+  }
   const commit = await git([
     "-c", "user.name=HarnessBench",
     "-c", "user.email=bench@example.invalid",
     "-c", "commit.gpgsign=false",
     "commit", "-q", "-m", "seed",
   ]);
-  if (add.exitCode !== 0 || commit.exitCode !== 0) {
-    log?.(`  git seed commit skipped: ${truncate((add.stderr || commit.stderr).trim(), 160)}`);
+  if (commit.exitCode !== 0) {
+    log?.(`  git seed commit skipped: ${truncate(commit.stderr.trim(), 160)}`);
   }
 }
 
@@ -249,6 +309,7 @@ async function executeTask(
   rep: number,
   seed: string,
   keep: boolean,
+  cleanup: boolean,
   log: ((line: string) => void) | undefined,
 ): Promise<TaskRunResult> {
   const runRoot = await mkdtemp(path.join(tmpdir(), "harnessbench-"));
@@ -261,15 +322,26 @@ async function executeTask(
   const started = Date.now();
   const turns: TurnRecord[] = [];
   const outcomes: CheckOutcome[] = [];
+  const projectDirs = new Set<string>([workspace]);
   let projectDir = workspace;
   let status: "ok" | "error" = "ok";
   let error: string | undefined;
+  let cleanupSummary: CleanupSummary | undefined;
 
   try {
     await task.setup(ctx);
-    await initializeWorkspaceGit(workspace, log);
     const steps = task.steps(ctx);
     log?.(`  steps: ${steps.length}`);
+
+    for (const step of steps) {
+      if (step.kind === "switchProject") {
+        projectDirs.add(path.resolve(runRoot, step.project));
+      }
+    }
+    for (const directory of projectDirs) {
+      await ensureDir(directory);
+      await initializeWorkspaceGit(directory, log);
+    }
 
     for (let index = 0; index < steps.length; index += 1) {
       const step = steps[index];
@@ -314,6 +386,27 @@ async function executeTask(
     status = "error";
     error = errorMessage(caught);
   } finally {
+    if (cleanup && manifest.cleanupCommand && manifest.cleanupCommand.length > 0) {
+      const messages: string[] = [];
+      let failures = 0;
+      for (const directory of projectDirs) {
+        const result = await runCleanup(manifest, {
+          cwd: directory,
+          env: expandCleanupEnv(manifest, ctx, directory),
+        });
+        if (result.attempted && (result.timedOut || result.exitCode !== 0)) {
+          failures += 1;
+          messages.push(
+            `${path.basename(directory)}: ${result.timedOut ? "timed out" : `exit ${result.exitCode ?? "unknown"}`}` +
+              `${result.output ? ` — ${truncate(result.output, 300)}` : ""}`,
+          );
+        }
+      }
+      cleanupSummary = { attempts: projectDirs.size, failures, messages };
+      if (failures > 0) {
+        log?.(`  cleanup warning: ${failures}/${projectDirs.size} failed`);
+      }
+    }
     if (keep) {
       log?.(`  kept: ${runRoot}`);
     } else {
@@ -331,6 +424,7 @@ async function executeTask(
     section: task.section,
     description: task.description,
     harnessId: manifest.id,
+    seed,
     rep,
     status,
     error,
@@ -344,50 +438,63 @@ async function executeTask(
     transcript: turns,
     startedAt,
     finishedAt: nowIso(),
+    cleanup: cleanupSummary,
   };
 }
 
 export async function runSuite(options: RunOptions): Promise<SuiteReport> {
   const startedAt = nowIso();
   const results: TaskRunResult[] = [];
+  const seeds = options.seeds && options.seeds.length > 0
+    ? [...new Set(options.seeds)]
+    : [options.seed];
+  const keep = options.keep ?? false;
+  const cleanup = options.cleanup ?? !keep;
 
-  for (const task of options.tasks) {
-    const reps = options.reps ?? task.reps ?? 1;
-    for (let rep = 1; rep <= reps; rep += 1) {
-      options.log?.(`→ ${task.id} (rep ${rep}/${reps})`);
-      const result = await executeTask(options.manifest, task, rep, options.seed, options.keep ?? false, options.log);
-      results.push(result);
-      const flags = result.validity ? "" : " [invalid]";
-      options.log?.(`  score ${(result.score * 100).toFixed(1)}${flags}${result.error ? ` — ${result.error}` : ""}`);
+  for (const seed of seeds) {
+    for (const task of options.tasks) {
+      const reps = options.reps ?? task.reps ?? 1;
+      for (let rep = 1; rep <= reps; rep += 1) {
+        const seedLabel = seeds.length > 1 ? ` · seed ${seed}` : "";
+        options.log?.(`→ ${task.id} (rep ${rep}/${reps}${seedLabel})`);
+        const result = await executeTask(
+          options.manifest,
+          task,
+          rep,
+          seed,
+          keep,
+          cleanup,
+          options.log,
+        );
+        results.push(result);
+        const flags = result.validity ? "" : " [invalid]";
+        options.log?.(`  score ${(result.score * 100).toFixed(1)}${flags}${result.error ? ` — ${result.error}` : ""}`);
+      }
     }
   }
 
   const sections: SectionScore[] = summarizeSections(results);
-  const usage = usageTotals(results);
-  const failureKinds: Record<TaskRunResult["failureKind"], number> = {
-    none: 0,
-    "run-error": 0,
-    validity: 0,
-    gate: 0,
-    partial: 0,
-  };
-  for (const result of results) failureKinds[result.failureKind] += 1;
+  const runs: SeedScore[] = seeds.map((seed) => {
+    const seedResults = results.filter((result) => result.seed === seed);
+    const seedSections = summarizeSections(seedResults);
+    return {
+      seed,
+      overall: overallScore(seedSections),
+      sections: seedSections,
+      totals: buildTotals(seedResults),
+    };
+  });
   return {
     harness: options.manifest,
     profile: options.profile ?? "full",
     seed: options.seed,
+    seeds,
+    runs,
     startedAt,
     finishedAt: nowIso(),
     results,
     sections,
-    totals: {
-      ...usage,
-      tasks: results.length,
-      validTasks: results.filter((result) => result.validity).length,
-      errors: results.filter((result) => result.status === "error").length,
-      turns: results.reduce((total, result) => total + result.turns, 0),
-      failureKinds,
-    },
+    totals: buildTotals(results),
     overall: overallScore(sections),
   };
 }

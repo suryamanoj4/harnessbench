@@ -111,6 +111,18 @@ export function validateManifest(value: unknown, source: string): HarnessManifes
     }
     manifest.usagePattern = record.usagePattern;
   }
+  if (record.cleanupCommand !== undefined) {
+    if (!Array.isArray(record.cleanupCommand) || record.cleanupCommand.length === 0 || !record.cleanupCommand.every((part) => typeof part === "string")) {
+      fail(source, "\"cleanupCommand\" must be a non-empty array of strings");
+    }
+    manifest.cleanupCommand = record.cleanupCommand as string[];
+  }
+  if (record.cleanupTimeoutMs !== undefined) {
+    if (typeof record.cleanupTimeoutMs !== "number" || !Number.isFinite(record.cleanupTimeoutMs) || record.cleanupTimeoutMs <= 0) {
+      fail(source, "\"cleanupTimeoutMs\" must be a positive number");
+    }
+    manifest.cleanupTimeoutMs = record.cleanupTimeoutMs;
+  }
 
   return manifest;
 }

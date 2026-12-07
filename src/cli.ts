@@ -55,10 +55,12 @@ Run options:
   --all                    shorthand for --profile full
   --suite <a,b>            only these sections
   --task <a,b>             only these task ids
-  --reps <n>               repetitions per task
-  --seed <value>           deterministic nonce seed
+  --reps <n>               repetitions per task with the same seed
+  --seed <value>           deterministic base nonce seed
+  --seeds <n>              independent seeds per task (default: 1)
   --out <dir>              report directory (default: reports)
-  --keep                   keep per-run scratch directories
+  --keep                   keep per-run scratch directories (also skips cleanup)
+  --no-cleanup             keep harness sessions created by this run
   --verbose                live progress on stderr
   --json                   print the report as JSON
 
@@ -229,18 +231,30 @@ async function runCommand(flags: Flags): Promise<void> {
     throw new Error("--reps must be a positive integer.");
   }
 
+  const seedsRaw = text(flags, "seeds");
+  const seedCount = seedsRaw === undefined ? 1 : Number(seedsRaw);
+  if (!Number.isInteger(seedCount) || seedCount < 1 || seedCount > 20) {
+    throw new Error("--seeds must be an integer between 1 and 20.");
+  }
   const seed = text(flags, "seed") ?? Math.random().toString(36).slice(2, 10);
+  const seeds = Array.from(
+    { length: seedCount },
+    (_, index) => index === 0 ? seed : `${seed}-s${index + 1}`,
+  );
   const outDir = text(flags, "out") ?? "reports";
   const keep = flags.get("keep") === true;
+  const cleanup = flags.get("no-cleanup") === true ? false : !keep;
   const verbose = flags.get("verbose") === true;
 
   const report = await runSuite({
     manifest,
     tasks,
     seed,
+    seeds,
     profile,
     reps,
     keep,
+    cleanup,
     log: verbose ? (line) => console.error(line) : undefined,
   });
 
@@ -254,8 +268,9 @@ async function runCommand(flags: Flags): Promise<void> {
     console.log(JSON.stringify(redacted, null, 2));
   } else {
     console.log(`HarnessBench · ${manifest.id} · seed ${seed}`);
+    if (seeds.length > 1) console.log(`Seeds: ${seeds.join(", ")}`);
     console.log(`Source: ${resolved.source}`);
-    console.log(`Profile: ${report.profile} · ${report.totals.tasks} tasks · ${report.totals.turns} turns`);
+    console.log(`Profile: ${report.profile} · ${report.totals.tasks} task runs · ${report.totals.turns} turns · ${seeds.length} seed${seeds.length === 1 ? "" : "s"}`);
     console.log(`Overall ${pct(report.overall)} / 100\n`);
     for (const section of report.sections) {
       const stage = `${section.validTasks}/${section.tasks} valid`;
@@ -263,6 +278,9 @@ async function runCommand(flags: Flags): Promise<void> {
     }
     const tokens = report.totals.estimated ? `~${report.totals.tokens.toLocaleString()}` : report.totals.tokens.toLocaleString();
     console.log(`\nTokens: ${tokens} · Time: ${(report.totals.durationMs / 60_000).toFixed(1)} min`);
+    if ((report.totals.cleanupFailures ?? 0) > 0) {
+      console.log(`Cleanup warnings: ${report.totals.cleanupFailures} project director${report.totals.cleanupFailures === 1 ? "y" : "ies"} failed`);
+    }
     console.log(`\nJSON:   ${base}.json`);
     console.log(`Report: ${base}.md`);
   }
@@ -314,8 +332,15 @@ function sectionCost(report: SuiteReport, name: string): Cost {
   };
 }
 
-function resultMap(report: SuiteReport): Map<string, TaskRunResult> {
-  return new Map(report.results.map((result) => [`${result.taskId}#${result.rep}`, result]));
+function seedText(report: SuiteReport): string {
+  return (report.seeds && report.seeds.length > 0 ? report.seeds : [report.seed]).join(", ");
+}
+
+function resultMap(report: SuiteReport, includeSeed: boolean): Map<string, TaskRunResult> {
+  return new Map(report.results.map((result) => [
+    `${result.taskId}#${result.rep}${includeSeed ? `@${result.seed ?? report.seed}` : ""}`,
+    result,
+  ]));
 }
 
 function tokenText(cost: Cost): string {
@@ -347,8 +372,14 @@ async function compareCommand(aFile: string, bFile: string): Promise<void> {
   const aCost = reportCost(a);
   const bCost = reportCost(b);
 
-  console.log(`A: ${a.harness.id.padEnd(24)} score ${pct(a.overall).padStart(5)}  ${tokenText(aCost).padStart(8)} tokens  ${(aCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(a)}  (${a.seed})`);
-  console.log(`B: ${b.harness.id.padEnd(24)} score ${pct(b.overall).padStart(5)}  ${tokenText(bCost).padStart(8)} tokens  ${(bCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(b)}  (${b.seed})`);
+  console.log(`A: ${a.harness.id.padEnd(24)} score ${pct(a.overall).padStart(5)}  ${tokenText(aCost).padStart(8)} tokens  ${(aCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(a)}  (${seedText(a)})`);
+  console.log(`B: ${b.harness.id.padEnd(24)} score ${pct(b.overall).padStart(5)}  ${tokenText(bCost).padStart(8)} tokens  ${(bCost.durationMs / 60_000).toFixed(1).padStart(5)} min  causes: ${failureSummary(b)}  (${seedText(b)})`);
+  const aSeeds = [...(a.seeds ?? [a.seed])].sort().join(",");
+  const bSeeds = [...(b.seeds ?? [b.seed])].sort().join(",");
+  if (aSeeds !== bSeeds) console.log(`Warning: reports use different seed sets (A: ${seedText(a)}; B: ${seedText(b)}).`);
+  if ((a.profile ?? "full") !== (b.profile ?? "full")) {
+    console.log(`Warning: reports use different profiles (A: ${a.profile ?? "full"}; B: ${b.profile ?? "full"}).`);
+  }
   console.log("");
 
   console.log(`${"SECTION".padEnd(12)} ${"A".padStart(7)} ${"B".padStart(7)} ${"DELTA".padStart(8)}`);
@@ -378,9 +409,16 @@ async function compareCommand(aFile: string, bFile: string): Promise<void> {
   );
   console.log("");
 
-  const aTasks = resultMap(a);
-  const bTasks = resultMap(b);
-  const keys = [...new Set([...aTasks.keys(), ...bTasks.keys()])];
+  const includeSeed = aSeeds !== bSeeds || (a.seeds?.length ?? 0) > 1 || (b.seeds?.length ?? 0) > 1;
+  const aTasks = resultMap(a, includeSeed);
+  const bTasks = resultMap(b, includeSeed);
+  const allKeys = [...new Set([...aTasks.keys(), ...bTasks.keys()])];
+  const keys = aSeeds === bSeeds
+    ? allKeys
+    : allKeys.filter((key) => aTasks.has(key) && bTasks.has(key));
+  if (aSeeds !== bSeeds) {
+    console.log("Per-task comparison limited to shared seed/task keys.\n");
+  }
   console.log("Per-task cost (tokens; ratio B/A, lower is better)");
   console.log(`${"TASK".padEnd(30)} ${"A".padStart(8)} ${"B".padStart(8)} ${"RATIO".padStart(7)} ${"ΔSCORE".padStart(8)}`);
   for (const key of keys) {
@@ -408,11 +446,12 @@ async function rankCommand(files: readonly string[], by: "score" | "tokens"): Pr
     : right.report.overall - left.report.overall
       || left.cost.tokens - right.cost.tokens);
 
-  const seeds = new Set(reports.map((report) => report.seed));
+  const seedKeys = reports.map((report) => (report.seeds ?? [report.seed]).slice().sort().join(","));
+  const seedLabels = reports.map((report) => `${report.harness.id}=${(report.seeds ?? [report.seed]).join("+")}`);
   const profiles = new Set(reports.map((report) => report.profile ?? "full"));
-  if (seeds.size > 1) console.log(`Warning: reports use different seeds (${[...seeds].join(", ")}).`);
+  if (new Set(seedKeys).size > 1) console.log(`Warning: reports use different seed sets (${seedLabels.join("; ")}).`);
   if (profiles.size > 1) console.log(`Warning: reports use different profiles (${[...profiles].join(", ")}).`);
-  if (seeds.size > 1 || profiles.size > 1) console.log("");
+  if (new Set(seedKeys).size > 1 || profiles.size > 1) console.log("");
 
   const minTokens = Math.min(...rows.map((row) => row.cost.tokens));
   console.log(`Ranked by ${by === "tokens" ? "tokens (lower is better)" : "score (higher is better)"}\n`);

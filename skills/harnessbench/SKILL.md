@@ -33,12 +33,18 @@ Use the `harnessbench` executable when it is on PATH, or
 4. **Run.** `harnessbench run --reps 3 --verbose`. The default is the 9-task
    core profile; add `--profile full` only for stress tiers. Add `--suite memory`
    or `--task memory/retention` for a cheap first check. Keep `--seed` fixed for
-   comparisons and write to `--out reports/`. Done when JSON and Markdown report
-   paths are printed.
+   comparisons and write to `--out reports/`. Use `--seeds 2` or `--seeds 3`
+   when the score needs to be credible across independent fact sets: `--reps`
+   repeats the same facts, `--seeds` changes them. Done when JSON and Markdown
+   report paths are printed.
 
 5. **Report.** Include profile, overall score, section scores, failure causes,
-   validity failures and errored tasks, seed, reps, harness id, config path,
-   tokens, time, and turns. An invalid task is invalid, not a low score.
+   validity failures and errored tasks, base seed, all seeds, reps, harness id,
+   config path, tokens, time, and turns. An invalid task is invalid, not a low
+   score.
+
+Test sessions are deleted at the end of each task by default; `doctor` also
+cleans its probe. Use `--no-cleanup` or `--keep` only for debugging.
 
 ## Scoring
 
@@ -55,11 +61,11 @@ Use the `harnessbench` executable when it is on PATH, or
 
 Configure the backend inside the harness. The benchmark does not install tools.
 Create two manifests that differ only in that configuration, then run both with
-the same seed and reps:
+the same base seed, seed count, and reps:
 
 ```sh
-harnessbench run --config without.json --seed ab-1 --reps 3 --out reports/ab
-harnessbench run --config with.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench run --config without.json --seed ab-1 --seeds 2 --out reports/ab
+harnessbench run --config with.json --seed ab-1 --seeds 2 --out reports/ab
 harnessbench compare reports/ab/<without>.json reports/ab/<with>.json
 harnessbench rank reports/ab/*.json --by tokens
 ```
@@ -75,4 +81,7 @@ cost, not a fixed budget score.
   `sim-leaky`) only to validate the benchmark, and only with `--config`.
 - Keep validity failures and crashes visible in the summary.
 - Keep task sources and fixtures unchanged while measuring a harness.
-- Keep comparisons paired: same seed, same reps, one configuration difference.
+- Keep comparisons paired: same base seed, same seed count, same reps, one
+  configuration difference.
+- Leave session cleanup enabled for routine runs; it prevents test sessions from
+  accumulating in the user's harness.

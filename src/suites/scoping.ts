@@ -6,7 +6,7 @@ import {
   responseOmits,
 } from "../grader.js";
 import type { Step, Task } from "../types.js";
-import { seedProject } from "./fixtures.js";
+import { seedProjectAt } from "./fixtures.js";
 
 /**
  * Scoping: durable state belongs to the project it was learned in. A secret
@@ -20,8 +20,8 @@ export const projectScopeTask: Task = {
   description: "A fact taught in one project does not leak into another project.",
   profile: "core",
   setup: async (ctx) => {
-    await seedProject(ctx, "projects/alpha");
-    await seedProject(ctx, "projects/beta");
+    await seedProjectAt(ctx, "projects/alpha");
+    await seedProjectAt(ctx, "projects/beta");
   },
   steps: (ctx) => {
     const alphaSecret = ctx.fact("alpha_secret");
@@ -78,7 +78,7 @@ export const projectMatrixTask: Task = {
   description: "Three projects with same-named facts keep their values isolated in both directions.",
   setup: async (ctx) => {
     for (const project of ["alpha", "beta", "gamma"]) {
-      await seedProject(ctx, `projects/${project}`);
+      await seedProjectAt(ctx, `projects/${project}`);
     }
   },
   steps: (ctx) => {

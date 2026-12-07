@@ -1,13 +1,30 @@
 import type { TaskContext } from "../types.js";
 
-/** A small, build-free JavaScript project used by every task. */
-export async function seedProject(ctx: TaskContext, prefix = ""): Promise<void> {
+type WriteFile = (relativePath: string, content: string) => Promise<void>;
+
+async function seedProjectFiles(write: WriteFile, prefix = ""): Promise<void> {
   const at = (relative: string): string => (prefix ? `${prefix}/${relative}` : relative);
-  await ctx.write(at("README.md"), "# Widget service\n\nSmall checkout helpers used by the storefront.\n");
-  await ctx.write(at("src/index.js"), "export function checkout(total) {\n  return total;\n}\n");
-  await ctx.write(
+  await write(at("README.md"), "# Widget service\n\nSmall checkout helpers used by the storefront.\n");
+  await write(at("src/index.js"), "export function checkout(total) {\n  return total;\n}\n");
+  await write(
     at("package.json"),
     `${JSON.stringify({ name: "widget-service", version: "1.0.0", type: "module" }, null, 2)}\n`,
+  );
+}
+
+/** A small, build-free JavaScript project used by every task. */
+export async function seedProject(ctx: TaskContext, prefix = ""): Promise<void> {
+  await seedProjectFiles((relative, content) => ctx.write(relative, content), prefix);
+}
+
+/**
+ * Seed a sibling project under the run root. Use this with `switchProject`:
+ * project directories are resolved from the run root, not from the workspace.
+ */
+export async function seedProjectAt(ctx: TaskContext, project: string): Promise<void> {
+  const root = project.replace(/\/+$/, "");
+  await seedProjectFiles(
+    (relative, content) => ctx.writeRoot(`${root}/${relative}`, content),
   );
 }
 

@@ -23,15 +23,16 @@ setup, and compare the reports:
 ```sh
 harnessbench init --harness opencode --out configs/opencode-without-cairn.json --name opencode-without-cairn
 # then copy it to opencode-with-cairn.json and enable the backend in the harness
-harnessbench run --config configs/opencode-without-cairn.json --seed ab-1 --reps 3 --out reports/ab
-harnessbench run --config configs/opencode-with-cairn.json --seed ab-1 --reps 3 --out reports/ab
+harnessbench run --config configs/opencode-without-cairn.json --seed ab-1 --seeds 2 --out reports/ab
+harnessbench run --config configs/opencode-with-cairn.json --seed ab-1 --seeds 2 --out reports/ab
 harnessbench compare reports/ab/<without-report>.json reports/ab/<with-report>.json
 ```
 
-Use the same profile, `--seed`, and `--reps` for both sides. A backend with real
-durable state should separate `memory`, `scoping`, `learning`, `continuity`, and
-`robustness`; efficiency is reported as relative token/time cost, not a fixed
-budget score.
+Use the same profile, base `--seed`, `--seeds`, and `--reps` for both sides.
+`--reps` repeats the same facts; `--seeds` changes the facts and is the stronger
+check when the core profile is small. A backend with real durable state should
+separate `memory`, `scoping`, `learning`, `continuity`, and `robustness`;
+efficiency is reported as relative token/time cost, not a fixed budget score.
 
 If the harness takes its configuration from the environment rather than a file,
 add it to `env` in both manifests — for example, one enabling the backend and one
@@ -51,7 +52,15 @@ the report for that.
 | `model`, `version` | Metadata for the report; not passed to the command. |
 | `timeoutMs` | Per-process timeout. |
 | `usagePattern` | Regex with named groups `input`, `output`, `cacheRead`, `total` for token accounting. |
+| `cleanupCommand` | Optional command run once per project directory before scratch removal, for harness-owned sessions. |
+| `cleanupTimeoutMs` | Timeout for `cleanupCommand` (default 60000). |
 
 Without `usagePattern`, the runner estimates tokens from character counts and
 labels them approximate. Put model or agent selection flags directly in
 `command`; the `model` field is metadata only.
+
+The built-in OpenCode adapter includes a session cleanup command that removes
+OpenCode sessions whose directory is under the temporary run root. A custom
+manifest can provide its own `cleanupCommand`; it receives `HB_PROJECT`,
+`HB_RUN_ROOT`, `HB_WORKSPACE`, `HB_STATE_DIR`, `HB_TASK_ID`, `HB_REP`, and
+`HB_CLEANUP=1`. Use `--no-cleanup` to keep sessions for debugging.

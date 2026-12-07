@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runCleanup } from "./cleanup.js";
 import { findExecutable } from "./harnesses.js";
 import { parseUsage, runProcess, truncate, writeFileEnsuring } from "./util.js";
 import type { HarnessManifest, TokenUsage } from "./types.js";
@@ -116,6 +117,36 @@ export async function diagnose(manifest: HarnessManifest, source: string): Promi
           `${(durationMs / 1000).toFixed(1)}s · replied without READY: ${truncate(response, 200).replaceAll("\n", " ")}`,
         ),
       );
+    }
+
+    if (manifest.cleanupCommand && manifest.cleanupCommand.length > 0) {
+      const cleanup = await runCleanup(manifest, {
+        cwd: smokeDir,
+        env: {
+          ...process.env,
+          ...(manifest.env ?? {}),
+          HB_WORKSPACE: smokeDir,
+          HB_PROJECT: smokeDir,
+          HB_STATE_DIR: path.join(smokeRoot, "state"),
+          HB_RUN_ROOT: smokeRoot,
+          HB_TASK_ID: "doctor",
+          HB_REP: "1",
+          HB_CLEANUP: "1",
+        },
+      });
+      if (cleanup.attempted) {
+        const failed = cleanup.timedOut || cleanup.exitCode !== 0;
+        checks.push(
+          check(
+            "cleanup",
+            "session cleanup",
+            failed ? "warn" : "pass",
+            failed
+              ? `exit ${cleanup.exitCode ?? "unknown"}${cleanup.output ? `: ${truncate(cleanup.output, 200)}` : ""}`
+              : `${cleanup.durationMs}ms`,
+          ),
+        );
+      }
     }
 
     return {
