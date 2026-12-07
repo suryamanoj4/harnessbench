@@ -1,8 +1,8 @@
 {
   "name": "harnessbench",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "A neutral benchmark for persistent memory and skill learning in coding-agent harnesses.",
+  "description": "A black-box benchmark for memory, learning, and efficiency in coding-agent harnesses.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -13,7 +13,11 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js",
+    "bench": "npm run build && node dist/cli.js run --config sim-memory --verbose",
+    "bench:nomemory": "npm run build && node dist/cli.js run --config sim-nomemory --verbose",
+    "selfcheck": "npm run build && node scripts/selfcheck.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

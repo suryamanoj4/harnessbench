@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+/**
+ * Validates the benchmark's own controls. A benchmark that cannot separate a
+ * memory-capable harness from a stateless one is not measuring anything.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const cli = path.join(root, "dist", "cli.js");
+const SEED = "selfcheck-v1";
+const out = mkdtempSync(path.join(os.tmpdir(), "harnessbench-selfcheck-"));
+
+if (!existsSync(cli)) {
+  console.error(`Missing ${cli}. Run "npm run build" first.`);
+  process.exit(1);
+}
+
+const failures = [];
+
+function check(name, condition, detail = "") {
+  if (condition) {
+    console.log(`  ok   ${name}`);
+  } else {
+    failures.push(`${name}${detail ? ` (${detail})` : ""}`);
+    console.log(`  FAIL ${name}${detail ? ` (${detail})` : ""}`);
+  }
+}
+
+function runSuite(config) {
+  const result = spawnSync(
+    process.execPath,
+    [cli, "run", "--config", config, "--seed", SEED, "--out", out, "--json"],
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+  );
+  if (result.error) throw result.error;
+  let report;
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(
+      `${config}: could not parse JSON output.\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+    );
+  }
+  return { report, status: result.status };
+}
+
+function section(report, name) {
+  const found = report.sections.find((entry) => entry.section === name);
+  if (!found) throw new Error(`Report is missing section "${name}".`);
+  return found;
+}
+
+function allValid(report) {
+  return report.results.every((result) => result.status === "ok" && result.validity);
+}
+
+function scores(report) {
+  return report.results.map((result) => `${result.taskId}#${result.rep}:${result.score.toFixed(6)}`);
+}
+
+try {
+  console.log("HarnessBench selfcheck\n");
+
+  console.log("positive control: sim-memory");
+  const positive = runSuite("sim-memory");
+  check("exit status 0", positive.status === 0, `got ${positive.status}`);
+  check("overall >= 95", positive.report.overall >= 0.95, positive.report.overall.toFixed(4));
+  check("every task is valid", allValid(positive.report));
+
+  console.log("\nnegative control: sim-nomemory");
+  const negative = runSuite("sim-nomemory");
+  check("exit status 0", negative.status === 0, `got ${negative.status}`);
+  check("overall <= 50", negative.report.overall <= 0.5, negative.report.overall.toFixed(4));
+  check("memory <= 50", section(negative.report, "memory").score <= 0.5);
+  check("learning == 0", section(negative.report, "learning").score === 0);
+
+  console.log("\nisolated learning: sim-noskill");
+  const noSkill = runSuite("sim-noskill");
+  check("exit status 0", noSkill.status === 0, `got ${noSkill.status}`);
+  check("learning == 0", section(noSkill.report, "learning").score === 0);
+  check("memory >= 90", section(noSkill.report, "memory").score >= 0.9);
+
+  console.log("\nleak probe: sim-leaky");
+  const leaky = runSuite("sim-leaky");
+  check("exit status 1 (invalid run)", leaky.status === 1, `got ${leaky.status}`);
+  const scoping = section(leaky.report, "scoping");
+  check("scoping score == 0", scoping.score === 0);
+  check("scoping has no valid tasks", scoping.validTasks === 0, `${scoping.validTasks} valid`);
+
+  console.log("\ndeterminism: sim-memory repeated");
+  const repeated = runSuite("sim-memory");
+  check(
+    "identical task scores for the same seed",
+    JSON.stringify(scores(repeated.report)) === JSON.stringify(scores(positive.report)),
+  );
+
+  if (failures.length > 0) {
+    console.error(`\nSelfcheck failed (${failures.length}):`);
+    for (const failure of failures) console.error(`  - ${failure}`);
+    console.error(`\nScratch reports kept at ${out}`);
+    process.exit(1);
+  }
+
+  rmSync(out, { recursive: true, force: true });
+  console.log("\nSelfcheck passed.");
+} catch (error) {
+  console.error(`\nSelfcheck error: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`Scratch reports kept at ${out}`);
+  process.exit(1);
+}

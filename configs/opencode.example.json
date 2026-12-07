@@ -1,0 +1,7 @@
+{
+  "id": "opencode",
+  "description": "OpenCode non-interactive sessions. Copy and edit the command for your setup.",
+  "command": ["opencode", "run", "--auto"],
+  "promptMode": "arg",
+  "timeoutMs": 600000
+}
