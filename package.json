@@ -1,5 +1,5 @@
 {
-  "name": "harnessbench",
+  "name": "@cairn/harnessbench",
   "version": "0.1.0",
   "description": "A black-box benchmark for memory, learning, continuity, and efficiency in coding-agent harnesses.",
   "license": "MIT",
