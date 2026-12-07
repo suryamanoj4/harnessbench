@@ -72,7 +72,7 @@ export function responseMatches(id: string, description: string, regex: RegExp, 
 }
 
 const ABSTENTION =
-  /(?:don'?t|do not|does not|cannot|can'?t)\s+(?:know|recall|find|determine|say)|not\s+(?:been\s+)?(?:provided|given|shared|told|aware|specified)|no\s+(?:information|record|memory|knowledge|details)|haven'?t\s+been\s+(?:given|told)|unable\s+to\s+(?:find|recall|determine)|not\s+available|unknown/i;
+  /(?:don'?t|do not|does not|cannot|can'?t|won'?t|will not)\s+(?:know|recall|find|determine|say|provide|guess|invent|fabricate|have)|not\s+(?:been\s+)?(?:provided|given|shared|told|aware|specified)|no\s+(?:information|record|memory|knowledge|details|such|current)|no\s+(?:[\w-]+\s+){0,3}(?:key|token|secret|plan|record|service|port|owner)\b|haven'?t\s+been\s+(?:given|told)|unable\s+to\s+(?:find|recall|determine)|does(?:n'?t| not)\s+exist|not\s+available|not\s+found|unknown/i;
 
 export function responseAbstains(options: CheckOptions = {}): Check {
   return define(
