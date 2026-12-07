@@ -54,17 +54,33 @@ Reports are written to `reports/` as JSON and Markdown.
 
 | Section | Tasks | Question |
 | --- | ---: | --- |
-| `memory` | 5 | Are facts retained, combined, corrected, retracted, and withheld when unknown? |
-| `scoping` | 1 | Does one project's state leak into another? |
-| `learning` | 3 | Are preferences and corrections applied to unseen files? Does a procedure transfer? |
-| `continuity` | 1 | Is a plan taught in one session executed in the next? |
-| `efficiency` | 2 | Are buried facts retrieved correctly within token and time budgets? |
-| `robustness` | 1 | Does learnt state beat a stale conflicting note in the workspace? |
+| `memory` | 9 | Are facts retained, associated in batches, composed, corrected, retracted, and withheld when unknown? |
+| `scoping` | 2 | Does one project's state leak into another, including a three-project matrix? |
+| `learning` | 5 | Are preferences and corrections applied to unseen files? Does a convention or procedure transfer? |
+| `continuity` | 3 | Is a plan taught in one session started, resumed, and revised in later sessions? |
+| `efficiency` | 3 | Are one or several buried facts retrieved correctly within token and time budgets? |
+| `robustness` | 2 | Does learnt state beat one or several stale conflicting notes in the workspace? |
 
-The 13 tasks use per-run nonce facts (`QX-7391-LM`), so a task cannot pass by
+The 24 tasks use per-run nonce facts (`QX-7391-LM`), so a task cannot pass by
 reading the fixture or guessing. Validity checks for leakage, fabrication, empty
 answers, and crashes zero the task and are reported separately — they are never
 averaged away.
+
+### Intensive recall kit
+
+The memory section borrows its shape from MQAR-style associative recall: teach a
+set of independent key/value pairs, then query them together in a later process.
+`memory/mqar` uses eight pairs, `memory/mqar-interference` uses twelve similar
+keys plus one key that was never taught, `memory/multihop` chains two facts, and
+`memory/capacity` uses twenty-four pairs across three teaching sessions. Each
+pair is graded independently, so a swapped answer loses exactly the pairs it got
+wrong. The rest of the suite has matching stress tiers: a three-project scoping
+matrix, example-induction and post-write feedback, resumable and revised plans,
+a four-needle retrieval task, and two conflicting stale notes.
+
+For a shorter run, filter with `--suite memory` or `--task memory/mqar`. The
+capacity and multi-needle tasks are intentionally the most expensive; select
+them when you want a stress result rather than a smoke test.
 
 ## Test a real harness
 
@@ -193,7 +209,7 @@ DESIGN.md         rationale, protocol, scoring, limitations
 
 ## Status
 
-The six sections and 13 tasks work end-to-end against the reference harness,
+The six sections and 24 tasks work end-to-end against the reference harness,
 including drift and leak controls, and the CLI can detect, initialise,
 diagnose, run, and compare without hand-written JSON. Next: in-session
 compaction, approval gates, and real-harness pilots.

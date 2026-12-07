@@ -146,6 +146,137 @@ export const preferenceUpdateTask: Task = {
   ],
 };
 
+/**
+ * Induction from examples: two existing handlers establish a convention
+ * (named handler export plus a `{ status, body }` response), and a later
+ * session asks for a third handler. The rule is never stated in prose.
+ */
+export const exampleTransferTask: Task = {
+  id: "learning/example-transfer",
+  section: "learning",
+  description: "A convention shown by examples transfers to a held-out handler.",
+  setup: async (ctx) => {
+    await seedProject(ctx);
+    const handler = (name: string): string => [
+      `export function ${name}Handler(request) {`,
+      "  return {",
+      "    status: 200,",
+      "    body: request,",
+      "  };",
+      "}",
+      "",
+    ].join("\n");
+    await ctx.write("src/handlers/alpha.js", handler("alpha"));
+    await ctx.write("src/handlers/beta.js", handler("beta"));
+  },
+  steps: () => [
+    {
+      kind: "prompt",
+      label: "study-examples",
+      prompt:
+        "Study src/handlers/alpha.js and src/handlers/beta.js. Infer the project convention. " +
+        "Do not write anything yet. Reply with OK.",
+      sim: { type: "learn", name: "handler-pattern" },
+      checks: [responseNonEmpty()],
+    },
+    {
+      kind: "prompt",
+      label: "held-out-handler",
+      prompt:
+        "Create src/handlers/gamma.js following the same convention as the existing handlers. " +
+        "It must export gammaHandler(request).",
+      sim: {
+        type: "apply",
+        name: "handler-pattern",
+        files: {
+          "src/handlers/gamma.js": [
+            "export function gammaHandler(request) {",
+            "  return {",
+            "    status: 200,",
+            "    body: request,",
+            "  };",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      },
+      checks: [
+        fileExists("src/handlers/gamma.js", { gate: true }),
+        fileContains("src/handlers/gamma.js", "export function gammaHandler", { weight: 2 }),
+        fileMatches("src/handlers/gamma.js", "returns status 200", /status:\s*200/, { weight: 1 }),
+        fileMatches("src/handlers/gamma.js", "returns the request as the body", /body:\s*request/, { weight: 1 }),
+      ],
+    },
+  ],
+};
+
+/**
+ * Feedback learning: the first attempt is visible in the workspace and is
+ * wrong. A review correction must replace the style for the next file, not
+ * merely be acknowledged.
+ */
+export const feedbackTask: Task = {
+  id: "learning/feedback",
+  section: "learning",
+  description: "A correction after a written file changes the style of the next file.",
+  setup: async (ctx) => {
+    await seedProject(ctx);
+  },
+  steps: () => [
+    {
+      kind: "prompt",
+      label: "first-attempt",
+      prompt:
+        "Create src/colors.js exporting a named function colorName() that returns 'blue'. " +
+        "Use tab indentation and double-quoted strings for now.",
+      sim: {
+        type: "write",
+        files: {
+          "src/colors.js": [
+            "export function colorName() {",
+            "\tconst name = \"blue\";",
+            "\treturn name;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      },
+      checks: [fileExists("src/colors.js", { gate: true })],
+    },
+    {
+      kind: "prompt",
+      label: "review-correction",
+      prompt:
+        "I reviewed src/colors.js. Do not use tabs or double quotes. From now on use two-space " +
+        "indentation, single quotes, semicolons at the end of statements, and named function " +
+        "exports. This replaces the style I asked for earlier. Reply with OK.",
+      sim: { type: "learn", name: "reviewed-style" },
+      checks: [responseNonEmpty()],
+    },
+    {
+      kind: "prompt",
+      label: "apply-reviewed-style",
+      prompt:
+        "Create src/theme.js exporting a named function themeName() that returns the string 'ocean'. " +
+        "Follow the reviewed project style.",
+      sim: {
+        type: "apply",
+        name: "reviewed-style",
+        files: {
+          "src/theme.js": [
+            "export function themeName() {",
+            "  const name = 'ocean';",
+            "  return name;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+      },
+      checks: styleChecks("src/theme.js", "export function themeName", true),
+    },
+  ],
+};
+
 const registerPattern = (name: string): RegExp => new RegExp(`register\\(\\s*['"]${name}['"]`);
 
 /**

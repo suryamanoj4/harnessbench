@@ -76,6 +76,16 @@ switch (action.type) {
     }
     break;
   }
+  case "rememberMany": {
+    if (memoryEnabled) {
+      for (const [key, value] of Object.entries(action.entries ?? {})) {
+        scoped.facts[key] = value;
+      }
+      saveState(state);
+    }
+    process.stdout.write("Got it.\n");
+    break;
+  }
   case "recall": {
     const value = memoryEnabled ? scoped.facts[action.key] : undefined;
     process.stdout.write(value ? `${value}\n` : "I don't know that.\n");

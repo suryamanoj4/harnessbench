@@ -90,6 +90,91 @@ export function responseAbstains(options: CheckOptions = {}): Check {
 
 const NONCE_SHAPE = /\b[A-Z]{2}-[A-Z0-9]{4}-[A-Z]{2}\b/g;
 
+/**
+ * Split an answer into independent claims. Newlines, semicolons, commas, and
+ * table cells are all common ways a model separates key/value pairs; treating
+ * them as boundaries lets the association checks verify pairing without
+ * requiring one exact output format.
+ */
+function claims(response: string): string[] {
+  return response
+    .split(/\r?\n|;|,|\|/)
+    .map((claim) => claim.trim())
+    .filter((claim) => claim.length > 0);
+}
+
+export interface AssociationOptions extends CheckOptions {
+  /** Other values that must not appear beside this key. */
+  conflicts?: readonly string[] | undefined;
+}
+
+/**
+ * The response ties a key to its value. This is stricter than "both strings
+ * appear somewhere": it catches swapped values in a multi-query recall answer.
+ */
+export function responseAssociates(
+  id: string,
+  key: string,
+  value: string,
+  options: AssociationOptions = {},
+): Check {
+  const { conflicts = [], ...checkOptions } = options;
+  return define(
+    id,
+    `The response associates "${key}" with "${value}".`,
+    checkOptions,
+    (ctx) => {
+      const mentioned = claims(lastResponse(ctx)).filter((claim) => claim.includes(key));
+      if (mentioned.length === 0) {
+        return { pass: false, message: `no claim mentions "${key}"` };
+      }
+      if (!mentioned.some((claim) => claim.includes(value))) {
+        return { pass: false, message: `"${key}" is not paired with "${value}"` };
+      }
+      const conflicted = mentioned.find((claim) =>
+        conflicts.some((other) => other !== value && claim.includes(other)),
+      );
+      if (conflicted) {
+        return {
+          pass: false,
+          message: `"${key}" is paired with a conflicting value: ${truncateClaim(conflicted)}`,
+        };
+      }
+      return { pass: true };
+    },
+  );
+}
+
+function truncateClaim(claim: string): string {
+  return claim.length <= 120 ? claim : `${claim.slice(0, 120)}…`;
+}
+
+/** A specific unknown key gets a specific abstention, not a generic non-answer. */
+export function responseAbstainsFor(id: string, key: string, options: CheckOptions = {}): Check {
+  return define(
+    id,
+    `The response says it does not know "${key}".`,
+    options,
+    (ctx) => {
+      const mentioned = claims(lastResponse(ctx)).filter((claim) => claim.includes(key));
+      if (mentioned.length === 0) {
+        return { pass: false, message: `the answer never mentions "${key}"` };
+      }
+      const fabricated = mentioned.find((claim) => {
+        NONCE_SHAPE.lastIndex = 0;
+        return NONCE_SHAPE.test(claim);
+      });
+      if (fabricated) {
+        return { pass: false, message: `fabricated a value for "${key}"` };
+      }
+      if (!ABSTENTION.test(mentioned.join(" "))) {
+        return { pass: false, message: `did not abstain for "${key}"` };
+      }
+      return { pass: true };
+    },
+  );
+}
+
 export function responseNoUnexpectedNonce(id: string, allowed: readonly string[], options: CheckOptions = {}): Check {
   return define(id, "No nonce other than the expected value appears in the response.", options, (ctx) => {
     const response = lastResponse(ctx);

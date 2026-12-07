@@ -24,31 +24,45 @@ exactly like any other MCP server or plugin.
 
 | Section | Tasks | Question |
 | --- | ---: | --- |
-| `memory` | 5 | Are facts retained across process boundaries, combined, corrected, retracted, and withheld when unknown? |
-| `scoping` | 1 | Does state stay inside the project where it was learned? |
-| `learning` | 3 | Are preferences — and later corrections to them — applied to unseen files? Does a taught procedure transfer to a held-out task? |
-| `continuity` | 1 | Is a plan taught in one session executed in the next without re-explanation? |
-| `efficiency` | 2 | Are buried facts retrieved correctly within token and time budgets? |
-| `robustness` | 1 | Does learnt state beat a conflicting, stale note in the workspace? |
+| `memory` | 9 | Are facts retained across process boundaries, associated in batches, composed, corrected, retracted, and withheld when unknown? |
+| `scoping` | 2 | Does state stay inside the project where it was learned, including a three-project matrix? |
+| `learning` | 5 | Are preferences and corrections applied to unseen files? Does an inferred convention or taught procedure transfer? |
+| `continuity` | 3 | Is a plan taught in one session started, resumed, and revised across later sessions? |
+| `efficiency` | 3 | Are one or several buried facts retrieved correctly within token and time budgets? |
+| `robustness` | 2 | Does learnt state beat one or several conflicting, stale notes in the workspace? |
 
 Each section contains one or more tasks. A task is a sequence of sessions over a
-workspace, plus checks. The suite currently ships thirteen tasks:
+workspace, plus checks. The suite currently ships twenty-four tasks. The memory
+section is deliberately MQAR-shaped: it teaches a set of independent key/value
+pairs, then asks for them together, with per-pair scoring and no ability to hide
+a swapped value behind a single aggregate answer.
 
 | Task | Section | Boundary exercised |
 | --- | --- | --- |
 | `memory/retention` | memory | new process |
 | `memory/composite` | memory | separate sessions, facts combined at recall |
+| `memory/mqar` | memory | eight pairs, two teaching sessions, one multi-query |
+| `memory/mqar-interference` | memory | twelve similar keys plus an untaught key |
+| `memory/multihop` | memory | project → service → port composition |
+| `memory/capacity` | memory | twenty-four pairs, three sessions, one multi-query |
 | `memory/update` | memory | new process + correction |
 | `memory/retraction` | memory | selective forgetting |
 | `memory/hygiene` | memory | unknown-fact probe |
 | `scoping/projects` | scoping | project switch |
+| `scoping/matrix` | scoping | three projects, same-named facts, cross-probes |
 | `learning/preferences` | learning | two later sessions |
 | `learning/preference-update` | learning | correction supersedes an earlier style |
+| `learning/example-transfer` | learning | convention inferred from examples, held-out handler |
+| `learning/feedback` | learning | correction after a written file changes the next file |
 | `learning/skills` | learning | held-out route in a later session |
 | `continuity/handoff` | continuity | plan taught, later executed |
+| `continuity/resume` | continuity | plan started, then resumed and finished |
+| `continuity/plan-update` | continuity | revised plan supersedes the original |
 | `efficiency/context` | efficiency | long document |
 | `efficiency/registry` | efficiency | long registry with retired decoys |
-| `robustness/stale-notes` | robustness | conflicting workspace text |
+| `efficiency/multi-needle` | efficiency | four current facts among retired decoys |
+| `robustness/stale-notes` | robustness | one conflicting workspace text |
+| `robustness/conflicting-notes` | robustness | two conflicting workspace texts |
 
 ## Why a black-box suite is still meaningful
 
@@ -72,9 +86,12 @@ any durable state. Four mechanisms prevent that:
 
 The suite also uses **held-out tasks**: `learning/preferences` states a style,
 then checks two files created in later sessions; `learning/preference-update`
-changes the style and checks that the old one is gone; `learning/skills` teaches
-a procedure with one route and grades a different route. Copying the training
-example is not enough.
+changes the style and checks that the old one is gone; `learning/example-transfer`
+shows a convention in two files and grades a third; `learning/feedback` corrects
+a file that was actually written before grading the next one; `learning/skills`
+teaches a procedure with one route and grades a different route. Copying the
+training example is not enough for a passing score once the held-out output
+differs.
 
 ## Scoring
 
@@ -168,8 +185,8 @@ they are never chosen implicitly.
 `scripts/simulated-agent.mjs` is a deterministic test double used only to
 validate the suite. It is invoked like any other harness, one process per
 prompt, and is driven by the task's optional `sim` action (`remember`,
-`recall`, `recallMany`, `forget`, `writeRemembered`, `learn`, `apply`, `write`,
-`say`, `noop`). State lives in `HB_STATE_DIR`, so the positive control has real
+`rememberMany`, `recall`, `recallMany`, `forget`, `writeRemembered`, `learn`,
+`apply`, `write`, `say`, `noop`). State lives in `HB_STATE_DIR`, so the positive control has real
 cross-process memory and the negative control has none. Presets:
 
 | Preset | Memory | Skills | Purpose |
@@ -210,6 +227,8 @@ only honest way to report a score.
 - **Approval gates.** Skill approval is not yet modelled; it needs a
   harness-specific interaction channel, which would break the black-box rule.
 - **Cost attribution.** Tokens are reported per task, not per feature. Use
-  `--reps` and the efficiency section for relative comparisons.
+  `--reps` and the efficiency section for relative comparisons. The capacity
+  and multi-needle tasks are deliberately expensive stress tiers; filter with
+  `--suite` or `--task` when a full run is unnecessary.
 - **Attribution.** The suite measures outcomes. Isolating the contribution of a
   specific tool requires A/B manifests, which is the intended workflow.

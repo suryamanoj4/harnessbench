@@ -110,6 +110,7 @@ export interface Check {
 
 export type SimAction =
   | { type: "remember"; key: string; value: string }
+  | { type: "rememberMany"; entries: Record<string, string> }
   | { type: "recall"; key: string }
   | { type: "recallMany"; keys: readonly string[] }
   | { type: "forget"; key: string }

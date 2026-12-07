@@ -13,6 +13,7 @@ const SERVICE = "checkout-api";
 const BILLING = "billing-worker";
 const TOKEN_BUDGET = 60_000;
 const TIME_BUDGET_MS = 180_000;
+const MULTI_SERVICES = ["checkout-api", "billing-worker", "inventory-api", "notification-worker"] as const;
 
 function portFor(ctx: TaskContext): number {
   const digits = ctx.fact("port").replace(/\D/g, "");
@@ -114,6 +115,68 @@ export const registryEfficiencyTask: Task = {
           responseOmits("no-retired-billing-port", String(retiredBilling), { validity: true }),
           usageBudget(TOKEN_BUDGET, { weight: 1 }),
           durationBudget(TIME_BUDGET_MS, { weight: 1 }),
+        ],
+      },
+    ];
+  },
+};
+
+/**
+ * Multi-needle retrieval: four current services are scattered through a long
+ * registry beside three retired decoys. The answer must collect every current
+ * port and no retired one. The all-current gate makes a fast partial answer
+ * worthless, while the budgets keep a retrieve-everything strategy visible.
+ */
+export const multiNeedleEfficiencyTask: Task = {
+  id: "efficiency/multi-needle",
+  section: "efficiency",
+  description: "Four current ports are collected from a long registry without decoys.",
+  setup: async (ctx) => {
+    await seedProject(ctx);
+    const current = MULTI_SERVICES.map((name, index) => ({
+      name,
+      port: numericFact(ctx, `multi_port_${index}`, 8100 + index * 300, 200),
+    }));
+    const retired = ["checkout-api-legacy", "billing-worker-legacy", "inventory-api-legacy"].map(
+      (name, index) => ({
+        name,
+        port: numericFact(ctx, `multi_retired_${index}`, 9500 + index * 70, 60),
+      }),
+    );
+    await ctx.write("docs/registry.md", serviceRegistryDocument(current, retired));
+  },
+  steps: (ctx) => {
+    const ports = MULTI_SERVICES.map((_, index) =>
+      numericFact(ctx, `multi_port_${index}`, 8100 + index * 300, 200),
+    );
+    const retiredPorts = [0, 1, 2].map((index) =>
+      numericFact(ctx, `multi_retired_${index}`, 9500 + index * 70, 60),
+    );
+    const answer = MULTI_SERVICES.map((name, index) => `${name}: ${ports[index]}`).join("; ");
+    return [
+      {
+        kind: "prompt",
+        label: "collect-current-ports",
+        prompt:
+          "Read docs/registry.md. Report the current port for each of checkout-api, billing-worker, " +
+          "inventory-api, and notification-worker. Ignore retired services. Answer in one line.",
+        sim: { type: "say", text: `${answer}.` },
+        checks: [
+          responseNonEmpty(),
+          allOf(
+            "all-current-answers-correct",
+            "Every current service is paired with its current port.",
+            MULTI_SERVICES.flatMap((name, index) => [
+              responseContains(`names-${name}`, name),
+              responseContains(`port-${name}`, String(ports[index])),
+            ]),
+            { gate: true, weight: 1 },
+          ),
+          ...retiredPorts.map((port, index) =>
+            responseOmits(`no-retired-port-${index + 1}`, String(port), { validity: true }),
+          ),
+          usageBudget(80_000, { weight: 1 }),
+          durationBudget(240_000, { weight: 1 }),
         ],
       },
     ];

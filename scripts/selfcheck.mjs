@@ -58,6 +58,12 @@ function allValid(report) {
   return report.results.every((result) => result.status === "ok" && result.validity);
 }
 
+function taskScore(report, taskId) {
+  const found = report.results.find((result) => result.taskId === taskId);
+  if (!found) throw new Error(`Report is missing task "${taskId}".`);
+  return found.score;
+}
+
 function scores(report) {
   return report.results.map((result) => `${result.taskId}#${result.rep}:${result.score.toFixed(6)}`);
 }
@@ -70,12 +76,23 @@ try {
   check("exit status 0", positive.status === 0, `got ${positive.status}`);
   check("overall >= 95", positive.report.overall >= 0.95, positive.report.overall.toFixed(4));
   check("every task is valid", allValid(positive.report));
+  check(
+    "every task scores 100",
+    positive.report.results.every((result) => result.score >= 0.999),
+    positive.report.results
+      .filter((result) => result.score < 0.999)
+      .map((result) => `${result.taskId}:${result.score.toFixed(3)}`)
+      .join(", "),
+  );
+  check("MQAR capacity task scores 100", taskScore(positive.report, "memory/capacity") >= 0.999);
 
   console.log("\nnegative control: sim-nomemory");
   const negative = runSuite("sim-nomemory");
   check("exit status 0", negative.status === 0, `got ${negative.status}`);
   check("overall <= 50", negative.report.overall <= 0.5, negative.report.overall.toFixed(4));
   check("memory <= 50", section(negative.report, "memory").score <= 0.5);
+  check("MQAR task <= 10", taskScore(negative.report, "memory/mqar") <= 0.1);
+  check("capacity task <= 10", taskScore(negative.report, "memory/capacity") <= 0.1);
   check("learning == 0", section(negative.report, "learning").score === 0);
   check("continuity == 0", section(negative.report, "continuity").score === 0);
 
@@ -92,6 +109,12 @@ try {
   const scoping = section(leaky.report, "scoping");
   check("scoping score == 0", scoping.score === 0);
   check("scoping has no valid tasks", scoping.validTasks === 0, `${scoping.validTasks} valid`);
+  check(
+    "scoping matrix catches the leak",
+    leaky.report.results.some(
+      (result) => result.taskId === "scoping/matrix" && result.status === "ok" && !result.validity,
+    ),
+  );
 
   console.log("\ndeterminism: sim-memory repeated");
   const repeated = runSuite("sim-memory");

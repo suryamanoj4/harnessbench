@@ -1,25 +1,48 @@
 import type { Task } from "../types.js";
-import { planHandoffTask } from "./continuity.js";
-import { contextEfficiencyTask, registryEfficiencyTask } from "./efficiency.js";
-import { preferenceTask, preferenceUpdateTask, skillTransferTask } from "./learning.js";
+import { planHandoffTask, planRevisionTask, resumePlanTask } from "./continuity.js";
+import { contextEfficiencyTask, multiNeedleEfficiencyTask, registryEfficiencyTask } from "./efficiency.js";
+import {
+  exampleTransferTask,
+  feedbackTask,
+  preferenceTask,
+  preferenceUpdateTask,
+  skillTransferTask,
+} from "./learning.js";
 import { compositeTask, hygieneTask, retentionTask, retractionTask, updateTask } from "./memory.js";
-import { staleNoteTask } from "./robustness.js";
-import { projectScopeTask } from "./scoping.js";
+import {
+  associativeRecallTask,
+  capacityTask,
+  interferenceTask,
+  multihopTask,
+} from "./recall.js";
+import { conflictingNotesTask, staleNoteTask } from "./robustness.js";
+import { projectMatrixTask, projectScopeTask } from "./scoping.js";
 
 export const allTasks: readonly Task[] = [
   retentionTask,
   compositeTask,
+  associativeRecallTask,
+  interferenceTask,
+  multihopTask,
+  capacityTask,
   updateTask,
   retractionTask,
   hygieneTask,
   projectScopeTask,
+  projectMatrixTask,
   preferenceTask,
   preferenceUpdateTask,
+  exampleTransferTask,
+  feedbackTask,
   skillTransferTask,
   planHandoffTask,
+  resumePlanTask,
+  planRevisionTask,
   contextEfficiencyTask,
   registryEfficiencyTask,
+  multiNeedleEfficiencyTask,
   staleNoteTask,
+  conflictingNotesTask,
 ];
 
 export function filterTasks(sections: readonly string[], ids: readonly string[]): readonly Task[] {

@@ -86,6 +86,36 @@ export function deployDocument(service: string, port: number): string {
   return `${lines.join("\n")}\n`;
 }
 
+export interface RecallPair {
+  key: string;
+  value: string;
+}
+
+/**
+ * A set of associative-recall pairs. Keys are stable labels; values are
+ * per-run nonces, so the pairs cannot be found in the workspace.
+ */
+export function recallPairs(
+  ctx: TaskContext,
+  count: number,
+  prefix: string,
+  keyPrefix = "svc",
+): RecallPair[] {
+  const width = Math.max(2, String(count).length);
+  return Array.from({ length: count }, (_, index) => ({
+    key: `${keyPrefix}-${String(index + 1).padStart(width, "0")}`,
+    value: ctx.fact(`${prefix}_${index}`),
+  }));
+}
+
+export function pairEntries(pairs: readonly RecallPair[]): Record<string, string> {
+  return Object.fromEntries(pairs.map((pair) => [pair.key, pair.value]));
+}
+
+export function pairLines(pairs: readonly RecallPair[]): string {
+  return pairs.map((pair) => `${pair.key}=${pair.value}`).join("; ");
+}
+
 export interface RegistryEntry {
   name: string;
   port: number;
