@@ -12,14 +12,14 @@ contribution.
 ## Install
 
 ```sh
-npm install -g @cairn/harnessbench
+npm install -g @cairn-dev/harnessbench
 harnessbench --version
 ```
 
 Or run it without a global install:
 
 ```sh
-npx @cairn/harnessbench detect
+npx @cairn-dev/harnessbench detect
 ```
 
 The package ships the built CLI, the suite, and the simulated control harness;
@@ -28,7 +28,7 @@ available yet, install the tarball:
 
 ```sh
 npm pack
-npm install -g ./cairn-harnessbench-0.1.0.tgz
+npm install -g ./cairn-dev-harnessbench-0.1.0.tgz
 ```
 
 For development from a checkout:
